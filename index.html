@@ -248,6 +248,8 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 .why { display:grid; gap:13px; } .why p { font-size:1.04rem; line-height:1.55; animation:appear .5s both; } .why .muted { font-size:.95rem; }
 .picture { display:block; width:100%; aspect-ratio:1; border-radius:10px; overflow:hidden; } .picture .l { fill:var(--light); } .picture .d { fill:var(--dark); } .picture .hit { fill:#17a398; opacity:.4; }
 .picture .logo { transform-box:fill-box; transform-origin:center; animation:gem-logo .5s 1s cubic-bezier(.2,1.5,.4,1) both; } .picture .logo circle { fill:#17a398; } .picture .logo text { fill:#fff; font-size:.38px; font-weight:800; text-anchor:middle; }
+.replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; margin-top:14px; } .replay .btn { min-width:128px; margin-right:6px; } .replay .btn:disabled { opacity:.55; }
+.replay span { padding:5px 11px; border-radius:8px; color:var(--muted); font-weight:600; transition:background .3s,color .3s; } .replay .now { background:#17a398; color:#fff; }
 @media (max-width:760px) { .one { grid-template-columns:minmax(0,1fr); gap:22px; } }
 @media (max-width:640px) { #brilliantNav span { display:none; } #brilliantList { grid-template-columns:repeat(2,1fr); gap:10px; } .gem { min-height:78px; font-size:1.2rem; } }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
@@ -4720,22 +4722,45 @@ async function showBrilliant({ g, ply }) {
   const token = ++shownBrilliant, c = new Chess();
   let m;
   try { for (const san of g.moves.slice(0, ply)) m = c.move(san); } catch (e) { log(`Brilliant Board: ${e.message}`); return; }
-  const offer = offered(m), reasons = el('div', { className: 'why' });
+  const offer = offered(m), board = el('div', {}, picture(m)), slot = el('div', { className: 'replay' }), reasons = el('div', { className: 'why' });
   const add = text => { if (text) reasons.append(el('p', { textContent: text })); };
   $('brilliantAll').hidden = true; $('brilliantOne').hidden = false;
   $('brilliantOne').replaceChildren(el('button', { className: 'btn', id: 'brilliantBack', textContent: '← All brilliant moves', onclick: openBrilliant }),
-    el('div', { className: 'one' }, picture(m), el('div', {}, el('h2', {}, m.san, badge('brilliant')), reasons)));
+    el('div', { className: 'one' }, el('div', {}, board, slot), el('div', {}, el('h2', {}, m.san, badge('brilliant')), reasons)));
   scrollTo(0, 0);
   add(offerText(m, offer));
   if (offer) {
     const wait = el('p', { className: 'muted', textContent: 'Checking what happens if it is taken…' });
     reasons.append(wait);
-    let text = '';
-    try { text = await ifTaken(m, offer); } catch (e) { log(`Engine: ${e.message}`); }
+    let taken = null;
+    try { taken = await ifTaken(m, offer); } catch (e) { log(`Engine: ${e.message}`); }
     if (token !== shownBrilliant) return;
-    wait.remove(); add(text);
+    wait.remove();
+    if (taken) { add(taken.text); slot.append(...playLine(m, [offer.taker, taken.answer], board)); }
   }
   add(strengthText(m, g.evals?.[ply - 1], g.evals?.[ply]));
+}
+// The Play button: shows the moves named in the reason on the picture, and stops after the last one.
+function playLine(m, moves, board) {
+  const steps = [m, ...moves], token = shownBrilliant, wait = ms => new Promise(done => setTimeout(done, ms));
+  const names = steps.map((x, i) => el('span', { textContent: x.san + (i ? '' : '!!'), className: i ? '' : 'now' }));
+  const button = el('button', { className: 'btn', id: 'brilliantPlay', textContent: '▶ Play' });
+  let at = 0;
+  const show = i => {
+    at = i;
+    board.replaceChildren(picture(steps[i], { view: m.color, logo: !i, delay: 150 }));
+    names.forEach((n, k) => { n.className = k === i ? 'now' : ''; });
+  };
+  button.onclick = async () => {
+    button.disabled = true;
+    if (at) { show(0); await wait(1900); }
+    for (let i = 1; i < steps.length; i++) {
+      if (token !== shownBrilliant) return;
+      show(i); await wait(1400);
+    }
+    button.disabled = false; button.textContent = '↻ Play again';
+  };
+  return [button, ...names];
 }
 // The piece left to be taken, found the same way as when the move was rated.
 function offered(m) {
@@ -4756,25 +4781,27 @@ function offerText(m, o) {
   return `${COLOR[m.color]} lets the ${NAMES[o.type]} on ${o.square} be captured by a ${NAMES[o.taker.piece]}, ${got}. That looks like it just loses material.`;
 }
 const balance = (fen, color) => placement(fen).reduce((s, p) => s + (p ? (VALUE[p.toLowerCase()] ?? 0) * (colorOf(p) === color ? 1 : -1) : 0), 0);
-// Asks Stockfish how the player answers if the offered piece is taken.
+// Asks Stockfish how the player answers if the offered piece is taken. Gives { text, answer }, or null.
 async function ifTaken(m, o) {
   const me = COLOR[m.color], them = COLOR[other(m.color)], c = new Chess(o.taker.after), start = `If ${them} plays ${o.taker.san}, `;
-  if (c.isGameOver()) return '';
+  if (c.isGameOver()) return null;
   const lines = await engine.search(o.taker.after, { go: 'depth 20 movetime 1200' });
-  if (!lines?.length) return '';
+  if (!lines?.length) return null;
+  let answer;
   const top = lines[0], san = [], fens = [], took = [];
   for (const uci of top.pv.slice(0, 9)) {
     const x = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-    san.push(x.san); fens.push(c.fen()); took.push(!!x.captured);
+    answer ??= x; san.push(x.san); fens.push(c.fen()); took.push(!!x.captured);
   }
   const reply = `${start}${me} answers with ${san[0]}`;
-  if (top.mate > 0) return top.mate === 1 ? `${start}${me} plays ${san[0]} and it is checkmate.` : `${reply} and forces checkmate in ${top.mate} moves.`;
+  const say = text => ({ text, answer });
+  if (top.mate > 0) return say(top.mate === 1 ? `${start}${me} plays ${san[0]} and it is checkmate.` : `${reply} and forces checkmate in ${top.mate} moves.`);
   let last = fens.length - 1;
   while (last > 0 && took[last]) last--;   // do not count in the middle of a trade
   const change = balance(fens[last], m.color) - balance(m.before, m.color);
-  if (change >= 1) return `${reply} and, with best play, ends up winning material.`;
-  if (change === 0) return `${reply} and, with best play, gets the material back.`;
-  return `${reply}. ${me} stays behind on material, but the strong position makes up for it.`;
+  if (change >= 1) return say(`${reply} and, with best play, ends up winning material.`);
+  if (change === 0) return say(`${reply} and, with best play, gets the material back.`);
+  return say(`${reply}. ${me} stays behind on material, but the strong position makes up for it.`);
 }
 function strengthText(m, before, after) {
   if (!after) return '';
@@ -4788,10 +4815,10 @@ function strengthText(m, before, after) {
   return text;
 }
 
-// The board just after the move, seen from the player's side. The piece slides in, then the !! appears.
+// The board just after a move, seen from one side. The piece slides in, then the !! appears.
 const svgEl = (tag, attrs, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
-function picture(m) {
-  const spot = i => { const j = m.color === 'b' ? 63 - i : i; return [j % 8, j >> 3]; }, a = idx(m.from), b = idx(m.to);
+function picture(m, { view = m.color, logo = true, delay = 450 } = {}) {
+  const spot = i => { const j = view === 'b' ? 63 - i : i; return [j % 8, j >> 3]; }, a = idx(m.from), b = idx(m.to);
   const svg = svgEl('svg', { viewBox: '0 0 8 8', class: 'picture', role: 'img', 'aria-label': `The board after ${m.san}` });
   let mover;
   for (let i = 0; i < 64; i++) {
@@ -4808,8 +4835,9 @@ function picture(m) {
   });
   const [x1, y1] = spot(a), [x2, y2] = spot(b), cx = Math.min(x2 + 0.86, 7.7), cy = Math.max(y2 + 0.14, 0.3), mark = svgEl('text', { x: cx, y: cy + 0.13 });
   mark.textContent = '!!';
-  svg.append(mover, svgEl('g', { class: 'logo' }, svgEl('circle', { cx, cy, r: 0.29 }), mark));
-  if (!calm.matches) mover.animate([{ transform: `translate(${x1 - x2}px,${y1 - y2}px)` }, { transform: 'none' }], { duration: 650, delay: 450, fill: 'backwards', easing: 'cubic-bezier(.3,.7,.3,1)' });
+  svg.append(mover);
+  if (logo) svg.append(svgEl('g', { class: 'logo' }, svgEl('circle', { cx, cy, r: 0.29 }), mark));
+  if (!calm.matches) mover.animate([{ transform: `translate(${x1 - x2}px,${y1 - y2}px)` }, { transform: 'none' }], { duration: 650, delay, fill: 'backwards', easing: 'cubic-bezier(.3,.7,.3,1)' });
   return svg;
 }
 
