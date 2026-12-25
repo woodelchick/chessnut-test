@@ -234,14 +234,17 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after,::backdrop { animation:none!important; transition:none!important; } }
 
 /* ---------- Brilliant Board ---------- */
-#brilliantBtn { display:flex; align-items:center; gap:9px; }
-#brilliantDlg { width:min(860px,calc(100vw - 24px)); }
-#brilliantList { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr)); gap:14px; margin-top:16px; } #brilliantList > p { grid-column:1/-1; }
-.shot { display:grid; gap:1px; align-content:start; text-align:left; padding:10px 10px 13px; border:0; border-radius:12px; background:var(--hover); transition:background .2s; } .shot:hover { background:var(--accent-soft); }
-.shot strong { font-weight:600; font-size:1.06rem; margin-top:9px; } .shot span { color:var(--muted); font-size:.88rem; overflow-wrap:anywhere; }
-.picture { display:block; width:100%; aspect-ratio:1; border-radius:6px; overflow:hidden; } .picture .l { fill:var(--light); } .picture .d { fill:var(--dark); } .picture .hit { fill:#17a398; opacity:.42; }
-.picture .way { fill:none; stroke:#127f76; stroke-width:.13; stroke-linecap:round; opacity:.8; } .picture .tip { fill:#127f76; opacity:.8; }
-.picture .spot { fill:#17a398; } .picture .mark { fill:#fff; font-size:.38px; font-weight:800; text-anchor:middle; }
+#brilliantNav { display:flex; align-items:center; gap:7px; } #brilliantNav .badge,#brilliant .badge,#brilliantBtn .badge { background:#17a398; }
+#brilliantBtn .badge { grid-row:1/3; align-self:center; width:30px; height:30px; border-radius:50%; font-size:14px; } #brilliantBtn span { color:var(--muted); }
+#brilliant { max-width:860px; padding-top:clamp(24px,7vh,72px); } #brilliant header { display:grid; justify-items:center; text-align:center; margin-bottom:34px; } #brilliant h2 { font-size:1.9rem; margin:14px 0 6px; } #brilliant header p { max-width:52ch; }
+#brilliant header .badge { width:64px; height:64px; border-radius:50%; font-size:29px; animation:gem-logo .6s cubic-bezier(.2,1.4,.4,1) both; }
+#brilliantList { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; }
+.gem { display:flex; align-items:center; justify-content:center; gap:11px; min-height:92px; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--panel); font-size:1.35rem; font-weight:600; transition:background .2s,border-color .2s,transform .2s; animation:gem-in .5s cubic-bezier(.2,.8,.3,1) both; animation-delay:calc(var(--n)*90ms + .2s); }
+.gem:hover { background:color-mix(in srgb,#17a398 13%,var(--panel)); border-color:#17a398; transform:translateY(-3px); }
+.gem .badge { width:30px; height:30px; border-radius:50%; font-size:14px; animation:gem-logo .5s cubic-bezier(.2,1.5,.4,1) both; animation-delay:calc(var(--n)*90ms + .5s); }
+@keyframes gem-in { from { opacity:0; transform:translateY(26px) scale(.94); } } @keyframes gem-logo { from { opacity:0; transform:scale(0) rotate(-90deg); } }
+@media (max-width:640px) { #brilliantNav span { display:none; } #brilliantList { grid-template-columns:repeat(2,1fr); gap:10px; } .gem { min-height:78px; font-size:1.2rem; } }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
 
 </style>
 </head>
@@ -254,6 +257,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 </defs></svg>
 <header class="top"><div>
   <h1><button id="homeBtn" aria-label="Main menu">Chess<span> Recorder</span></button></h1>
+  <button id="brilliantNav" aria-label="Brilliant Board"><b class="badge">!!</b><span>Brilliant Board</span></button>
   <button id="gamesBtn">Games</button>
   <button id="boardBtn">Settings</button>
   <button id="connect"><i></i><span>Connect board</span></button>
@@ -262,8 +266,14 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 <section class="home" id="home">
   <h2>Choose how to play</h2>
   <div class="modes" id="modes"></div>
-  <div class="row"><button class="btn" id="resume" hidden></button><button class="btn" id="brilliantBtn"></button></div>
+  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Brilliant Board</strong><span></span></button></div>
+  <button class="btn" id="resume" hidden></button>
   <p id="homeNote" role="status" class="muted" style="margin-top:14px"></p>
+</section>
+
+<section class="home" id="brilliant" hidden>
+  <header><b class="badge">!!</b><h2>Brilliant Board</h2><p class="muted" id="brilliantCount"></p></header>
+  <div id="brilliantList"></div>
 </section>
 
 <main id="play" hidden>
@@ -328,11 +338,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 
 <dialog id="gamesDlg"><h2>Saved games</h2><p class="muted">Games are kept in this browser on this device.</p>
   <div id="gameList"></div>
-  <div class="row"><button class="btn" id="brilliantFromGames">Brilliant Board</button><button class="btn" id="saveAll">Save all as PGN</button><button class="btn" data-close>Close</button></div></dialog>
-
-<dialog id="brilliantDlg"><h2>Brilliant Board</h2><p class="muted" id="brilliantCount"></p>
-  <div id="brilliantList"></div>
-  <div class="row"><button class="btn" data-close>Close</button></div></dialog>
+  <div class="row"><button class="btn" id="saveAll">Save all as PGN</button><button class="btn" data-close>Close</button></div></dialog>
 
 <dialog id="boardDlg"><h2>Settings</h2>
   <fieldset><legend>Pieces</legend><div class="choices sets" id="setChoices"></div></fieldset>
@@ -4682,61 +4688,29 @@ function moments() {
 
 // ============================================================ Brilliant Board
 // Collected straight from the saved games, so it always matches them and includes older ones.
-function brilliantMoves() {
-  return load(STORE, []).flatMap(g => {
-    if (!g.ratings?.includes('brilliant')) return [];
-    const c = new Chess(), found = [];
-    try {
-      g.moves.forEach((san, i) => {
-        const m = c.move(san);
-        if (g.ratings[i + 1] === 'brilliant') found.push({ g, ply: i + 1, san: m.san, from: m.from, to: m.to, color: m.color, fen: c.fen() });
-      });
-    } catch (e) { log(`Brilliant Board skipped a game: ${e.message}`); }
-    return found.reverse();
-  });
-}
-const svgEl = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
-
-// A small picture of the position just after the move, seen from the side of the player who made it.
-function picture({ fen, from, to, color, san }) {
-  const spot = i => { const j = color === 'b' ? 63 - i : i; return [j % 8, j >> 3]; }, a = idx(from), b = idx(to);
-  const svg = svgEl('svg', { viewBox: '0 0 8 8', class: 'picture', role: 'img', 'aria-label': `The board after ${san}` });
-  const pieces = placement(fen);
-  for (let i = 0; i < 64; i++) {
-    const [x, y] = spot(i);
-    svg.append(svgEl('rect', { x, y, width: 1.01, height: 1.01, class: ((i >> 3) + i) % 2 ? 'd' : 'l' }));
-    if (i === a || i === b) svg.append(svgEl('rect', { x, y, width: 1.01, height: 1.01, class: 'hit' }));
-  }
-  pieces.forEach((p, i) => {
-    if (!p) return;
-    const [x, y] = spot(i), s = pieceSvg(p);
-    for (const [k, v] of Object.entries({ x: x + 0.03, y: y + 0.03, width: 0.94, height: 0.94 })) s.setAttribute(k, v);
-    svg.append(s);
-  });
-  const [x1, y1] = spot(a).map(v => v + 0.5), [x2, y2] = spot(b).map(v => v + 0.5), len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
-  const ex = x2 - ux * 0.5, ey = y2 - uy * 0.5, bx = ex - ux * 0.3, by = ey - uy * 0.3;   // the arrow stops at the edge of the piece
-  svg.append(svgEl('path', { class: 'way', d: `M${x1} ${y1}L${bx} ${by}` }), svgEl('path', { class: 'tip', d: `M${ex} ${ey}L${bx - uy * 0.2} ${by + ux * 0.2}L${bx + uy * 0.2} ${by - ux * 0.2}z` }));
-  const [tx, ty] = spot(b), cx = Math.min(tx + 0.88, 7.7), cy = Math.max(ty + 0.12, 0.3), mark = svgEl('text', { x: cx, y: cy + 0.13, class: 'mark' });
-  mark.textContent = '!!';
-  svg.append(svgEl('circle', { cx, cy, r: 0.28, class: 'spot' }), mark);
-  return svg;
-}
+const brilliantMoves = () => load(STORE, []).flatMap(g => (g.ratings ?? []).flatMap((r, ply) => (r === 'brilliant' ? [{ g, ply, san: g.moves[ply - 1] }] : [])).reverse());
 
 function openBrilliant() {
-  const all = brilliantMoves();
-  $('brilliantCount').textContent = all.length ? `${all.length} brilliant ${all.length === 1 ? 'move' : 'moves'}. Choose one to open its game.` : '';
-  $('brilliantList').replaceChildren(...(all.length ? all.map(b => el('button', { className: 'shot', onclick: () => showBrilliant(b) }, picture(b),
-    el('strong', { textContent: `${Math.ceil(b.ply / 2)}${b.color === 'w' ? '.' : '…'} ${b.san}!!` }),
-    el('span', { textContent: `Played by ${b.color === 'w' ? b.g.white : b.g.black}` }),
-    el('span', { textContent: `${b.g.white} vs ${b.g.black}, ${new Date(b.g.date).toLocaleDateString([], { dateStyle: 'medium' })}` })))
-    : [el('p', { className: 'muted', textContent: 'No brilliant moves yet. A brilliant move is a strong move that gives up a piece. Play with Real Time Analysis, or choose Analyze game when a game ends, and any you find will be kept here.' })]));
   if ($('gamesDlg').open) $('gamesDlg').close();
-  $('brilliantDlg').showModal();
+  showHome();   // leaves the current game safely saved
+  $('home').hidden = true; $('brilliant').hidden = false;
+  const all = brilliantMoves();
+  $('brilliantCount').textContent = all.length ? 'Choose a move to watch it in its game.' : 'No brilliant moves yet. A brilliant move is a strong move that gives up a piece. Play with Real Time Analysis, or choose Analyze game when a game ends, and any you find will appear here.';
+  $('brilliantList').replaceChildren(...all.map((b, n) => {
+    const by = b.ply % 2 ? b.g.white : b.g.black, when = new Date(b.g.date).toLocaleDateString([], { dateStyle: 'medium' });
+    const tile = el('button', { className: 'gem', title: `Move ${Math.ceil(b.ply / 2)}, played by ${by}. ${b.g.white} vs ${b.g.black}, ${when}`, onclick: () => showBrilliant(b) }, el('span', { textContent: b.san }), badge('brilliant'));
+    tile.style.setProperty('--n', Math.min(n, 24));
+    return tile;
+  }));
+  scrollTo(0, 0);
 }
+// Opens the game just before the move, then plays it.
 function showBrilliant({ g, ply }) {
-  $('brilliantDlg').close();
-  if (!active || g.id !== game.id) openGame(g);
-  goTo(ply);
+  openGame(g);
+  drawn = null;   // do not glide from the final position
+  goTo(ply - 1);
+  scrollTo(0, 0);
+  setTimeout(() => { if (active && game.id === g.id && cursor === ply - 1) goTo(ply); }, 700);
 }
 
 // ============================================================ Bluetooth (Chessnut Air)
@@ -4931,13 +4905,13 @@ function showHome() {
   $('resume').hidden = !g;
   if (g) $('resume').textContent = `Continue ${g.white} vs ${g.black}`;
   const shots = brilliantMoves().length;
-  $('brilliantBtn').replaceChildren(badge('brilliant'), `Brilliant Board${shots ? ` (${shots})` : ''}`);
-  $('home').hidden = false; $('play').hidden = true;
+  $('brilliantBtn').lastChild.textContent = shots ? `${shots} brilliant ${shots === 1 ? 'move' : 'moves'} from your games.` : 'Your brilliant moves will be kept here.';
+  $('brilliant').hidden = true; $('home').hidden = false; $('play').hidden = true;
 }
 function showGame() {
   active = true;
   flipped = game.bot ? game.human === 'b' : prefs.flipped;
-  $('home').hidden = true; $('play').hidden = false;
+  $('home').hidden = $('brilliant').hidden = true; $('play').hidden = false;
 }
 $('homeBtn').onclick = showHome;
 $('resume').onclick = () => { const g = unfinished(); if (g) openGame(g); };
@@ -5025,7 +4999,7 @@ function renderGames() {
         el('button', { className: 'btn', textContent: 'Save PGN', onclick: () => download(pgnOf(g), fileName(g)) }), remove));
   }) : [el('p', { textContent: 'No games yet. They are saved automatically as you play.' })]));
 }
-$('brilliantBtn').onclick = $('brilliantFromGames').onclick = openBrilliant;
+$('brilliantBtn').onclick = $('brilliantNav').onclick = openBrilliant;
 $('gamesBtn').onclick = () => { renderGames(); $('gamesDlg').showModal(); };
 $('saveAll').onclick = () => download(load(STORE, []).map(pgnOf).join('\n'), 'chess-games.pgn');
 $('connect').onclick = () => {
