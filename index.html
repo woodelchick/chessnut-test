@@ -4738,7 +4738,7 @@ function send(bytes) {
 }
 // Connection messages: in the game's status box, or as a line on the title screen.
 function tell(message) {
-  $('homeNote').textContent = message ? `. ${message.text}` : '';
+  $('homeNote').textContent = message ? `${message.title}. ${message.text}` : '';
   if (active) setNote(message);
 }
 async function choose(showAll) {
@@ -4753,16 +4753,28 @@ async function choose(showAll) {
   } catch (e) {
     log(`${e.name}: ${e.message}`);
     if (e.name !== 'NotFoundError') tell({ kind: 'bad', title: 'Could not search for the board', text: e.message });
-    else tell({ kind: 'warn', title: 'No board selected', text: Date.now() - asked < 400 ? 'This browser closed the Bluetooth list by itself. Open the page in regular Chrome or Edge.' : 'If the board was not listed, turn it off and on and close the Chessnut app.' });
+    else tell({ kind: 'warn', title: 'No board selected', text: Date.now() - asked < 400 ? 'This browser closed the Bluetooth list by itself. Open the page in regular Chrome or Edge.' : 'If the board was not listed, turn it off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones.' });
     return;
   }
   if (device !== picked) { device?.removeEventListener('gattserverdisconnected', onLost); device = picked; device.addEventListener('gattserverdisconnected', onLost); }
   await connect();
 }
-async function connect() {
-  setConnection('busy');
+// Bluetooth often fails on the first try, so try three times before giving up.
+async function reach() {
+  for (let attempt = 1; ; attempt++) {
+    try { return await device.gatt.connect(); }
+    catch (e) {
+      log(`Try ${attempt} of 3: ${e.name}: ${e.message}`);
+      if (attempt === 3) throw e;
+      await sleep(700 * attempt);
+    }
+  }
+}
+// Let go of the board when the page closes or refreshes, so it can be found again.
+addEventListener('pagehide', () => { if (device?.gatt.connected) { leaving = true; device.gatt.disconnect(); } });
+async function connect() {  setConnection('busy');
   try {
-    const server = await device.gatt.connect();
+    const server = await reach();
     const [data, ctrl] = await Promise.all([server.getPrimaryService(DATA_SERVICE), server.getPrimaryService(CTRL_SERVICE)]);
     const [positions, write] = await Promise.all([data.getCharacteristic(DATA_CHAR), ctrl.getCharacteristic(WRITE_CHAR)]);
     physical = null; lastPacket = lastReply = lit = ''; queue = Promise.resolve();
@@ -4785,7 +4797,7 @@ async function connect() {
     characteristic = null;
     if (device.gatt.connected) device.gatt.disconnect();
     setConnection('off');
-    tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on, close the Chessnut app, and try again.' });
+    tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones. Then try again.' });
   }
 }
 let leaving = false;
@@ -4798,7 +4810,7 @@ function onLost() {
   tell(leaving ? null : { kind: 'warn', title: 'Board disconnected', text: 'Your game is saved. Reconnect to carry on.' });
   leaving = false;
 }
-function setConnection(state) { connection = state; renderConnection(); if (active) renderStatus(); }
+function setConnection(state) { connection = state; $('homeNote').textContent = { on: 'Board connected. Choose how to play.', busy: 'Connecting to the board…', off: '' }[state]; renderConnection(); if (active) renderStatus(); }
 function renderConnection() {
   const b = $('connect');
   b.className = connection; b.disabled = connection === 'busy';
