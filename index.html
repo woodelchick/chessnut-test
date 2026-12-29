@@ -272,8 +272,13 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 #themeBtn { display:grid; place-items:center; padding:6px 10px; } #themeBtn svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 @media (max-width:640px) { #themeBtn { display:none; } }
 
-/* ---------- Analyzed moves: one per line ---------- */
-#moves .analyzed li { display:block; } #moves .analyzed button { width:100%; min-height:32px; }
+/* ---------- Analysis: one part for each player ---------- */
+.part { display:grid; gap:12px; padding-top:18px; border-top:1px solid var(--line); min-width:0; }
+.part-head { display:flex; align-items:baseline; gap:9px; } .part-head h3 { margin:0 auto 0 0; font-size:1.08rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .part-head b { font-size:1.25rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.part-head .dot { width:12px; height:12px; flex:none; align-self:center; border-radius:50%; border:1px solid #777; } .part-head .dot.w { background:#fff; } .part-head .dot.b { background:#222; }
+.part .line { margin-top:-4px; } .part h4 { margin:0 0 4px; font-size:.94rem; font-weight:600; } .part .counts { grid-template-columns:1fr auto; }
+.part-moves { list-style:none; margin:0 -8px; padding:0; max-height:178px; overflow:auto; } .part-moves button { display:flex; align-items:center; gap:9px; width:100%; min-height:34px; padding:3px 8px; border:0; border-radius:8px; background:none; text-align:left; }
+.part-moves button:hover { background:var(--hover); } .part-moves button[aria-current] { background:var(--accent-soft); } .part-moves .badge.badge { min-width:21px; height:21px; }
 
 </style>
 </head>
@@ -5005,22 +5010,15 @@ function renderPlayers() {
 }
 const resultText = () => game.result.replaceAll('1/2', '½');
 function renderMoves() {
-  const count = nodes.length - 1, analyzed = showsAnalysis() && nodes.some(n => n.rating), ol = el('ol', { className: analyzed ? 'analyzed' : '' });
-  const entry = (j, text) => {
-    const b = el('button', { onclick: () => goTo(j) }, text);
-    if (j === cursor) b.setAttribute('aria-current', 'true');
-    return b;
-  };
-  if (analyzed) for (let j = 1; j <= count; j++) {   // one move per line, with its rating
-    const b = entry(j, moveLabel(j));
-    if (nodes[j].rating) b.append(badge(nodes[j].rating.kind));
-    ol.append(el('li', {}, b));
-  }
-  else for (let i = 1; i <= count; i += 2) {
+  const count = nodes.length - 1, ol = el('ol');
+  for (let i = 1; i <= count; i += 2) {
     const li = el('li', {}, el('span', { textContent: `${(i + 1) / 2}.` }));
     for (const j of [i, i + 1]) {
       if (j > count) continue;
-      li.append(entry(j, nodes[j].san));
+      const b = el('button', { onclick: () => goTo(j) }, nodes[j].san);
+      if (showsAnalysis() && nodes[j].rating) b.append(badge(nodes[j].rating.kind));
+      if (j === cursor) b.setAttribute('aria-current', 'true');
+      li.append(b);
     }
     ol.append(li);
   }
@@ -5086,7 +5084,8 @@ const SAY = {
 // Analyzed moves read like "1: e5 (Opening Move)".
 const moveLabel = i => `${Math.ceil(i / 2)}: ${nodes[i].san}${nodes[i].rating ? ` (${RATINGS[nodes[i].rating.kind].name})` : ''}`;
 const svgOf = html => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
-let reportKey = '', countsOpen = false;
+let reportKey = '';
+const countsOpen = { w: false, b: false };
 
 function renderAnalysis() {
   const box = $('analysis'), rated = nodes.some(n => n.rating);
@@ -5099,9 +5098,13 @@ function renderAnalysis() {
   parts.push(el('header', {}, el('h2', { textContent: isLive() ? 'Live analysis' : 'Game report' }), ...(e ? [el('span', { className: 'score', textContent: e.t, title: 'Stockfish score. Plus means White is ahead.' })] : [])));
   parts.push(verdict(node));
   if (nodes.length > 2) parts.push(graph(intro));
-  if (!isLive()) parts.push(duel(), moments(), breakdown());
+  parts.push(playerPart('w'), playerPart('b'));
   box.className = `panel report${intro ? ' intro' : ''}`;
   box.replaceChildren(...parts.filter(Boolean));
+  for (const ol of box.querySelectorAll('.part-moves')) {   // keep the move being looked at in view
+    const at = ol.querySelector('[data-near]');
+    if (at) ol.scrollTop = at.offsetTop - ol.offsetTop - ol.clientHeight / 2 + at.offsetHeight / 2;
+  }
 }
 
 function renderProgress(box) {
@@ -5145,36 +5148,46 @@ function graph(intro) {
   return box;
 }
 
-const countOf = (c, kind) => nodes.filter(x => x.color === c && x.rating?.kind === kind).length;
-// Accuracy of both players, side by side.
-function duel() {
-  return el('div', { className: 'duel' }, ...['w', 'b'].map(c => {
+// ---------- One part for each player: accuracy, key moments, ratings and every move
+function playerPart(c) {
+  const mine = nodes.map((x, i) => i).filter(i => nodes[i].color === c);
+  if (!mine.length) return null;
+  const head = el('div', { className: 'part-head' }, el('span', { className: `dot ${c}` }), el('h3', { textContent: c === 'w' ? game.white : game.black })), part = el('section', { className: 'part' }, head);
+  part.setAttribute('aria-label', `${COLOR[c]}'s analysis`);
+  if (!isLive()) {
     const v = accuracy(nodes, c), bar = el('i');
     bar.style.width = `${v ?? 0}%`;
-    return el('div', {}, el('span', { textContent: c === 'w' ? game.white : game.black }), el('b', { textContent: v === null ? '–' : `${v.toFixed(1)}%` }), el('span', { textContent: 'accuracy' }), el('div', { className: 'line' }, bar));
-  }));
+    head.append(el('b', { textContent: v === null ? '–' : `${v.toFixed(1)}%` }), el('span', { className: 'muted', textContent: 'accuracy' }));
+    part.append(...[el('div', { className: 'line' }, bar), moments(mine), breakdown(c, mine)].filter(Boolean));
+  }
+  const near = mine.filter(i => i <= cursor).pop();
+  part.append(el('ol', { className: 'part-moves' }, ...mine.map(i => {
+    const b = moveButton(i);
+    if (i === near) b.dataset.near = '';
+    return el('li', {}, b);
+  })));
+  return part;
+}
+function moveButton(i) {
+  const b = el('button', { onclick: () => goTo(i) }, ...(nodes[i].rating ? [badge(nodes[i].rating.kind)] : []), moveLabel(i));
+  if (i === cursor) b.setAttribute('aria-current', 'true');
+  return b;
+}
+// The player's moves most worth another look.
+function moments(mine) {
+  const all = mine.map(i => ({ i, r: nodes[i].rating })).filter(x => x.r), of = kind => all.filter(x => x.r.kind === kind);
+  const picks = new Set([...of('brilliant'), ...all.filter(x => x.r.loss >= 10).sort((a, b) => b.r.loss - a.r.loss).slice(0, 2), ...of('great').slice(0, 1), ...of('tricky').slice(0, 1)].map(x => x.i));
+  if (!picks.size) return null;
+  return el('div', { className: 'moments' }, el('h4', { textContent: 'Key moments' }), el('div', { className: 'row' }, ...[...picks].sort((a, b) => a - b).slice(0, 5).map(moveButton)));
 }
 // How many moves of each rating, folded away until wanted.
-function breakdown() {
-  const kinds = Object.keys(RATINGS).filter(k => countOf('w', k) || countOf('b', k));
-  const box = el('details', { open: countsOpen }, el('summary', { textContent: 'All move ratings' }), el('div', { className: 'counts' }, el('span', { className: 'name' }), el('small', { textContent: 'White' }), el('small', { textContent: 'Black' }),
-    ...kinds.flatMap(k => [el('span', { className: 'name' }, badge(k), RATINGS[k].name), el('span', { textContent: countOf('w', k) }), el('span', { textContent: countOf('b', k) })])));
-  box.ontoggle = () => { countsOpen = box.open; };
+function breakdown(c, mine) {
+  const count = kind => mine.filter(i => nodes[i].rating?.kind === kind).length;
+  const box = el('details', { open: countsOpen[c] }, el('summary', { textContent: 'Move ratings' }), el('div', { className: 'counts' },
+    ...Object.keys(RATINGS).filter(count).flatMap(k => [el('span', { className: 'name' }, badge(k), RATINGS[k].name), el('span', { textContent: count(k) })])));
+  box.ontoggle = () => { countsOpen[c] = box.open; };
   return box;
 }
-// The moves worth another look, as shortcuts.
-function moments() {
-  const all = nodes.map((x, i) => ({ i, r: x.rating })).filter(x => x.r);
-  const picks = new Set([...all.filter(x => x.r.kind === 'brilliant'), ...all.filter(x => x.r.loss >= 10).sort((a, b) => b.r.loss - a.r.loss).slice(0, 4), ...all.filter(x => x.r.kind === 'great').slice(0, 2), ...all.filter(x => x.r.kind === 'tricky').slice(0, 1)].map(x => x.i));
-  if (!picks.size) return null;
-  return el('div', { className: 'moments' }, el('h3', { textContent: 'Key moments' }), el('div', { className: 'row' }, ...[...picks].sort((a, b) => a - b).slice(0, 8).map(i => {
-    const b = el('button', { onclick: () => goTo(i) }, badge(nodes[i].rating.kind), moveLabel(i));
-    b.style.setProperty('--k', RATINGS[nodes[i].rating.kind].color);
-    if (i === cursor) b.setAttribute('aria-current', 'true');
-    return b;
-  })));
-}
-
 // ============================================================ Amazing Archive
 // Collected straight from the saved games, so it always matches them and includes older ones.
 const brilliantMoves = () => load(STORE, []).flatMap(g => (g.ratings ?? []).flatMap((r, ply) => (r === 'brilliant' ? [{ g, ply, san: g.moves[ply - 1] }] : [])).reverse());
