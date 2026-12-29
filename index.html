@@ -272,6 +272,9 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 #themeBtn { display:grid; place-items:center; padding:6px 10px; } #themeBtn svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 @media (max-width:640px) { #themeBtn { display:none; } }
 
+/* ---------- Analyzed moves: one per line ---------- */
+#moves .analyzed li { display:block; } #moves .analyzed button { width:100%; min-height:32px; }
+
 </style>
 </head>
 <body>
@@ -5002,15 +5005,22 @@ function renderPlayers() {
 }
 const resultText = () => game.result.replaceAll('1/2', '½');
 function renderMoves() {
-  const count = nodes.length - 1, ol = el('ol');
-  for (let i = 1; i <= count; i += 2) {
+  const count = nodes.length - 1, analyzed = showsAnalysis() && nodes.some(n => n.rating), ol = el('ol', { className: analyzed ? 'analyzed' : '' });
+  const entry = (j, text) => {
+    const b = el('button', { onclick: () => goTo(j) }, text);
+    if (j === cursor) b.setAttribute('aria-current', 'true');
+    return b;
+  };
+  if (analyzed) for (let j = 1; j <= count; j++) {   // one move per line, with its rating
+    const b = entry(j, moveLabel(j));
+    if (nodes[j].rating) b.append(badge(nodes[j].rating.kind));
+    ol.append(el('li', {}, b));
+  }
+  else for (let i = 1; i <= count; i += 2) {
     const li = el('li', {}, el('span', { textContent: `${(i + 1) / 2}.` }));
     for (const j of [i, i + 1]) {
       if (j > count) continue;
-      const b = el('button', { onclick: () => goTo(j) }, nodes[j].san);
-      if (showsAnalysis() && nodes[j].rating) b.append(badge(nodes[j].rating.kind));
-      if (j === cursor) b.setAttribute('aria-current', 'true');
-      li.append(b);
+      li.append(entry(j, nodes[j].san));
     }
     ol.append(li);
   }
@@ -5073,7 +5083,8 @@ const SAY = {
   excellent: 'Almost as strong as the best move.', good: 'Solid, with something slightly better available.', forced: 'The only legal move.', book: 'A well-known opening move.', tricky: 'Not the top move, but it sets a problem that is easy to get wrong.',
   inaccuracy: 'A little ground given up.', mistake: 'This hands over real chances.', miss: 'The opponent went wrong, but the chance got away.', blunder: 'This one changes the game.',
 };
-const moveLabel = i => `${Math.ceil(i / 2)}${i % 2 ? '.' : '…'} ${nodes[i].san}`;
+// Analyzed moves read like "1: e5 (Opening Move)".
+const moveLabel = i => `${Math.ceil(i / 2)}: ${nodes[i].san}${nodes[i].rating ? ` (${RATINGS[nodes[i].rating.kind].name})` : ''}`;
 const svgOf = html => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
 let reportKey = '', countsOpen = false;
 
@@ -5107,7 +5118,7 @@ function renderProgress(box) {
 function verdict(node) {
   if (!node.rating) return el('p', { className: 'muted', textContent: cursor ? 'This move is not rated yet.' : 'Pick a move, or click the graph, to see its rating.' });
   const { kind } = node.rating, prev = nodes[cursor - 1].eval, best = prev?.best, mine = w => Math.round(node.color === 'w' ? w : 100 - w);
-  const text = el('div', {}, el('strong', {}, el('span', { textContent: moveLabel(cursor) }), ` ${RATINGS[kind].name}`), el('p', { textContent: SAY[kind] }));
+  const text = el('div', {}, el('strong', { textContent: moveLabel(cursor) }), el('p', { textContent: SAY[kind] }));
   if (!isLive() && best && best !== node.from + node.to + (node.promotion ?? '') && !['brilliant', 'best', 'book'].includes(kind)) text.append(el('p', { className: 'better' }, 'Best was ', el('b', { textContent: sanOf(nodes[cursor - 1].fen, best) })));
   const box = el('div', { className: 'verdict' }, badge(kind), text);
   if (prev && node.eval) {
@@ -5126,7 +5137,7 @@ function graph(intro) {
   const now = el('i', { className: 'now' }); now.style.left = `${cursor / n * 100}%`; box.append(now);
   nodes.forEach((x, i) => {
     if (!['brilliant', 'great', 'tricky', 'mistake', 'miss', 'blunder'].includes(x.rating?.kind)) return;
-    const dot = el('i', { className: `dot-mark${i === cursor ? ' on' : ''}`, title: `${moveLabel(i)}: ${RATINGS[x.rating.kind].name}` });
+    const dot = el('i', { className: `dot-mark${i === cursor ? ' on' : ''}`, title: moveLabel(i) });
     dot.style.cssText = `left:${i / n * 100}%;top:${Math.min(94, Math.max(6, 100 - x.eval.w))}%;background:${RATINGS[x.rating.kind].color}${intro ? `;animation-delay:${0.3 + i / n * 0.8}s` : ''}`;
     box.append(dot);
   });
