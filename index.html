@@ -243,7 +243,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 @media (max-width:640px) { .home { padding-top:28px; } .mode { padding:15px 16px; gap:1px 14px; } .sets { grid-template-columns:repeat(2,1fr); } }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after,::backdrop { animation:none!important; transition:none!important; } }
 
-/* ---------- Brilliant Board ---------- */
+/* ---------- Amazing Archive ---------- */
 #brilliantNav { display:flex; align-items:center; gap:7px; } #brilliantNav .badge,#brilliant .badge,#brilliantBtn .badge { background:#1fb89a; }
 #brilliantBtn .badge { grid-row:1/3; align-self:center; width:30px; height:30px; border-radius:50%; font-size:14px; } #brilliantBtn span { color:var(--muted); }
 #brilliant { max-width:860px; padding-top:clamp(24px,7vh,72px); } #brilliant header { display:grid; justify-items:center; text-align:center; margin-bottom:34px; } #brilliant h2 { font-size:1.9rem; margin:14px 0 6px; } #brilliant header p { max-width:52ch; }
@@ -283,7 +283,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 </defs></svg>
 <header class="top"><div>
   <h1><button id="homeBtn" aria-label="Main menu">Chess<span> Recorder</span></button></h1>
-  <button id="brilliantNav" aria-label="Brilliant Board"><b class="badge">!!</b><span>Brilliant Board</span></button>
+  <button id="brilliantNav" aria-label="Amazing Archive"><b class="badge">!!</b><span>Amazing Archive</span></button>
   <button id="gamesBtn">Games</button>
   <button id="boardBtn">Settings</button>
   <button id="themeBtn"></button>
@@ -293,13 +293,13 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 <section class="home" id="home">
   <h2>Choose how to play</h2>
   <div class="modes" id="modes"></div>
-  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Brilliant Board</strong><span></span></button></div>
+  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Amazing Archive</strong><span></span></button></div>
   <button class="btn" id="resume" hidden></button>
   <p id="homeNote" role="status" class="muted" style="margin-top:14px"></p>
 </section>
 
 <section class="home" id="brilliant" hidden>
-  <div id="brilliantAll"><header><b class="badge">!!</b><h2>Brilliant Board</h2><p class="muted" id="brilliantCount"></p></header>
+  <div id="brilliantAll"><header><b class="badge">!!</b><h2>Amazing Archive</h2><p class="muted" id="brilliantCount"></p></header>
   <div id="brilliantList"></div></div>
   <div id="brilliantOne" hidden></div>
 </section>
@@ -5177,7 +5177,7 @@ function moments() {
   })));
 }
 
-// ============================================================ Brilliant Board
+// ============================================================ Amazing Archive
 // Collected straight from the saved games, so it always matches them and includes older ones.
 const brilliantMoves = () => load(STORE, []).flatMap(g => (g.ratings ?? []).flatMap((r, ply) => (r === 'brilliant' ? [{ g, ply, san: g.moves[ply - 1] }] : [])).reverse());
 let shownBrilliant = 0;   // goes up whenever the page changes, so late answers are dropped
@@ -5203,7 +5203,7 @@ function openBrilliant() {
 async function showBrilliant({ g, ply }) {
   const token = ++shownBrilliant, c = new Chess();
   let m;
-  try { for (const san of g.moves.slice(0, ply)) m = c.move(san); } catch (e) { log(`Brilliant Board: ${e.message}`); return; }
+  try { for (const san of g.moves.slice(0, ply)) m = c.move(san); } catch (e) { log(`Amazing Archive: ${e.message}`); return; }
   const offer = offered(m), board = el('div', {}, picture(m)), slot = el('div', { className: 'replay' }), reasons = el('div', { className: 'why' });
   const add = text => { if (text) reasons.append(el('p', { textContent: text })); };
   $('brilliantAll').hidden = true; $('brilliantOne').hidden = false;
