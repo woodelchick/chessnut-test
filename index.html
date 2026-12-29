@@ -5668,9 +5668,26 @@ async function connect() {
   }
   stale = true;
   setConnection('off');
-  tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones. Then try again.' });
+  tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones. If that does not help, turn this device\'s Bluetooth off and on.' });
 }
 // After a drop: keep trying for a few minutes. The game goes on where it was.
+const RESET_TIP = 'If the board is on, this device\'s Bluetooth may be stuck. Turn Bluetooth off, wait 10 seconds and turn it on again.';
+// Where the browser allows it, wait until the board is heard before connecting to it.
+async function hear(ms) {
+  if (!device.watchAdvertisements) return;
+  const stop = new AbortController();
+  try {
+    await within(ms, new Promise((yes, no) => {
+      device.addEventListener('advertisementreceived', yes, { once: true, signal: stop.signal });
+      device.watchAdvertisements({ signal: stop.signal }).catch(no);
+    }));
+  } catch { /* try to connect anyway */ } finally { stop.abort(); }
+}
+// Bluetooth was switched off or on. Once it is back, pick the game up again.
+navigator.bluetooth?.addEventListener?.('availabilitychanged', e => {
+  log(`Bluetooth turned ${e.value ? 'on' : 'off'}`);
+  if (e.value && device && (connection === 'retry' || (connection === 'off' && gaveUp))) reconnect();
+});
 async function reconnect() {
   const id = ++retry;
   gaveUp = false;
@@ -5678,18 +5695,21 @@ async function reconnect() {
   tell({ kind: 'warn', title: 'Board disconnected', text: 'Reconnecting by itself. Your game is saved. To search for the board again, click Reconnecting.' });
   let until = Date.now() + RETRY_FOR, last = Date.now();
   for (let attempt = 1; Date.now() < until; attempt++) {
-    await sleep(Math.min(5000, 400 * attempt));
+    await sleep(Math.min(8000, 500 * attempt));
+    if (id !== retry) return;
+    if (attempt > 1) await hear(4000);
     if (id !== retry) return;
     try { await link(); log(`Reconnected on try ${attempt}`); return; }
     catch (e) { log(`Reconnect try ${attempt}: ${e.name}: ${e.message}`); }
     if (id !== retry) return;
     if (Date.now() - last > 45000) until = Date.now() + RETRY_FOR;   // the computer was asleep: start over
     last = Date.now();
+    if (attempt === 4) tell({ kind: 'warn', title: 'Still reconnecting', text: `${RESET_TIP} Your game is saved.` });
   }
   gaveUp = stale = true;
   wakeLock?.release().catch(() => {});
   setConnection('off');
-  tell({ kind: 'warn', title: 'Board disconnected', text: 'Your game is saved. Check that the board is on, then choose Connect board.' });
+  tell({ kind: 'warn', title: 'Board disconnected', text: `Your game is saved. ${RESET_TIP} Then choose Connect board.` });
 }
 function onLost() {
   if (linking || connection !== 'on') return;   // a failed try: connect() and reconnect() handle it
