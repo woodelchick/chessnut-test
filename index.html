@@ -244,20 +244,20 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after,::backdrop { animation:none!important; transition:none!important; } }
 
 /* ---------- Amazing Archive ---------- */
-#brilliantNav { display:flex; align-items:center; gap:7px; } #brilliantNav .badge,#brilliant .badge,#brilliantBtn .badge { background:#1fb89a; }
+#brilliantNav { display:flex; align-items:center; gap:7px; } #brilliantNav .badge,#brilliant .badge,#brilliantBtn .badge { background:#26c2a3; }
 #brilliantBtn .badge { grid-row:1/3; align-self:center; width:30px; height:30px; border-radius:50%; font-size:14px; } #brilliantBtn span { color:var(--muted); }
 #brilliant { max-width:860px; padding-top:clamp(24px,7vh,72px); } #brilliant header { display:grid; justify-items:center; text-align:center; margin-bottom:34px; } #brilliant h2 { font-size:1.9rem; margin:14px 0 6px; } #brilliant header p { max-width:52ch; }
 #brilliant header .badge { width:64px; height:64px; border-radius:50%; font-size:29px; animation:gem-logo .6s cubic-bezier(.2,1.4,.4,1) both; }
 #brilliantList { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; }
 .gem { display:flex; align-items:center; justify-content:center; gap:11px; min-height:92px; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--panel); font-size:1.35rem; font-weight:600; transition:background .2s,border-color .2s,transform .2s; animation:gem-in .5s cubic-bezier(.2,.8,.3,1) both; animation-delay:calc(var(--n)*90ms + .2s); }
-.gem:hover { background:color-mix(in srgb,#1fb89a 13%,var(--panel)); border-color:#1fb89a; transform:translateY(-3px); }
+.gem:hover { background:color-mix(in srgb,#26c2a3 13%,var(--panel)); border-color:#26c2a3; transform:translateY(-3px); }
 .gem .badge { width:30px; height:30px; border-radius:50%; font-size:14px; animation:gem-logo .5s cubic-bezier(.2,1.5,.4,1) both; animation-delay:calc(var(--n)*90ms + .5s); }
 @keyframes gem-in { from { opacity:0; transform:translateY(26px) scale(.94); } } @keyframes gem-logo { from { opacity:0; transform:scale(0) rotate(-90deg); } }
 #brilliantBack { margin:0 0 18px -6px; } .one { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:36px; align-items:center; animation:gem-in .45s cubic-bezier(.2,.8,.3,1) both; }
 #brilliant .one h2 { display:flex; align-items:center; gap:13px; font-size:2rem; margin:0 0 16px; } .one h2 .badge { width:40px; height:40px; border-radius:50%; font-size:18px; animation:gem-logo .5s 1s cubic-bezier(.2,1.5,.4,1) both; }
 .why { display:grid; gap:13px; } .why p { font-size:1.04rem; line-height:1.55; animation:appear .5s both; } .why .muted { font-size:.95rem; }
-.picture { display:block; width:100%; aspect-ratio:1; border-radius:10px; overflow:hidden; } .picture .l { fill:var(--light); } .picture .d { fill:var(--dark); } .picture .hit { fill:#1fb89a; opacity:.4; }
-.picture .logo { transform-box:fill-box; transform-origin:center; animation:gem-logo .5s 1s cubic-bezier(.2,1.5,.4,1) both; } .picture .logo circle { fill:#1fb89a; } .picture .logo text { fill:#fff; font-size:.38px; font-weight:800; text-anchor:middle; }
+.picture { display:block; width:100%; aspect-ratio:1; border-radius:10px; overflow:hidden; } .picture .l { fill:var(--light); } .picture .d { fill:var(--dark); } .picture .hit { fill:#26c2a3; opacity:.4; }
+.picture .logo { transform-box:fill-box; transform-origin:center; animation:gem-logo .5s 1s cubic-bezier(.2,1.5,.4,1) both; } .picture .logo circle { fill:#26c2a3; } .picture .logo text { fill:#fff; font-size:.38px; font-weight:800; text-anchor:middle; }
 .replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; margin-top:14px; } .replay .btn { min-width:128px; margin-right:6px; } .replay .btn:disabled { opacity:.55; }
 .replay span { padding:5px 11px; border-radius:8px; color:var(--muted); font-weight:600; transition:background .3s,color .3s; } .replay .now { background:#12806c; color:#fff; }
 @media (max-width:760px) { .one { grid-template-columns:minmax(0,1fr); gap:22px; } }
@@ -4344,36 +4344,24 @@ async function evaluateFen(engine, fen, go) {
 }
 
 // ============================================================ Rating moves
-// Each rating has its own small picture: white shapes, with details in a darker shade of the badge.
 const symbol = shapes => `<svg viewBox="0 0 24 24" aria-hidden="true">${shapes}</svg>`;
-const DEEP = 'rgba(20,30,28,.5)';
-const stroke = (width, d, color = '#fff') => `<path fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>`;
-const spot = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${DEEP}"/>`;
+const stroke = (width, d) => `<path fill="none" stroke="#fff" stroke-width="${width}" d="${d}"/>`;
+const dotAt = x => `<rect x="${x - 1.8}" y="16.600" width="3.600" height="3.600" rx=".7"/>`;
+const bang = x => `<path d="M${x - 2.1} 3.600h4.200l-.7 10.800h-2.800z"/>${dotAt(x)}`;
+const query = x => stroke(3.2, `M${x - 3.6} 8.600a3.600 3.600 0 1 1 5.600 3c-1.400.9-2 1.500-2 3`) + dotAt(x);
 const RATINGS = {
-  // a cut gem
-  brilliant: { name: 'Amazing Move', icon: symbol(`<path d="M6.500 3h11L22.500 9 12 22 1.500 9z"/>${stroke(1.3, 'M2.500 9h19M8 9l4 12 4-12-4-5.500z', DEEP)}`), color: '#1fb89a', nag: 3 },
-  // a lightning bolt
-  great: { name: 'Super Move', icon: symbol('<path d="M14.500 1L3.500 13.800h6.800L8.500 23 20.500 9.500h-7.300z"/>'), color: '#5b8fc7', nag: 1 },
-  // a fox
-  tricky: { name: 'Crafty Move', icon: symbol(`<path d="M2 2.500l6 4.200h8l6-4.200-.6 10.300L12 22 2.600 12.800z"/>${spot(8, 12, 1.5)}${spot(16, 12, 1.5)}${spot(12, 19.2, 1.7)}`), color: '#8069b8', nag: 5 },
-  // a crown
-  best: { name: 'Best Move', icon: symbol('<path d="M1.500 6.500l5.600 4.300L12 3l4.900 7.800 5.600-4.300L20 17H4zM4 18.700h16v2.800H4z"/>'), color: '#6aa839' },
-  // a star
-  excellent: { name: 'Excellent Move', icon: symbol('<path d="M12 1.500l3.200 6.800 7.400.9-5.500 5.100 1.500 7.400L12 18.100l-6.600 3.600 1.500-7.400L1.400 9.200l7.400-.9z"/>'), color: '#81b64c' },
-  // a thumbs up
-  good: { name: 'Good Move', icon: symbol('<path d="M2 11h4.500v10.500H2zM8 11l4.300-9c1.700 0 2.800 1.300 2.500 3L14 9h6.300c1.200 0 2.100 1.100 1.800 2.300l-2.100 8.400c-.3 1.100-1.200 1.800-2.300 1.800H8z"/>'), color: '#95b776' },
-  // an open book
-  book: { name: 'Opening Move', icon: symbol('<path d="M11.200 6C8.700 4.400 5.500 3.800 1.800 4v14.200c3.700-.2 6.900.4 9.400 2zM12.800 6c2.500-1.600 5.700-2.200 9.400-2v14.200c-3.700-.2-6.900.4-9.400 2z"/>' + stroke(1.2, 'M4.500 8.200c1.500 0 2.900.3 4.200.8M4.500 12c1.500 0 2.900.3 4.200.8M19.500 8.200c-1.500 0-2.900.3-4.200.8M19.500 12c-1.500 0-2.900.3-4.200.8', DEEP)), color: '#c98f63' },
-  // a padlock
-  forced: { name: 'Forced Move', icon: symbol(`${stroke(2.8, 'M7.300 11V7.600a4.700 4.700 0 0 1 9.400 0V11')}<rect x="3.800" y="10.300" width="16.400" height="11.700" rx="2.200"/>${spot(12, 15, 1.9)}${stroke(1.8, 'M12 15.500v3', DEEP)}`), color: '#7f9a93' },
-  // a warning sign
-  miss: { name: 'Error', icon: symbol(`<path d="M12 3L22 20.500H2z" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"/>${stroke(2.4, 'M12 9.300v4.900', DEEP)}${spot(12, 17.8, 1.4)}`), color: '#ee6a74', nag: 2 },
-  // an eye that did not see it
-  inaccuracy: { name: 'Oversight', icon: symbol(`<path d="M1 12.500C4.500 7 8.200 5 12 5s7.500 2 11 7.500C19.500 18 15.800 20 12 20S4.500 18 1 12.500z"/>${spot(12, 12.5, 3.9)}${stroke(5.4, 'M4 21L20 3.500', '#e3b01c')}${stroke(2.4, 'M4 21L20 3.500')}`), color: '#e3b01c', nag: 6 },
-  // somebody losing their footing
-  mistake: { name: 'Slip', icon: symbol(`<circle cx="6.300" cy="6" r="3"/>${stroke(3, 'M8.500 10.500l4.800 5.200 7.700-5M13.300 15.700l7.200 1.800M9.500 11.300L14.500 7')}${stroke(2, 'M2.500 21.500h19')}`), color: '#f0913f', nag: 2 },
-  // a bomb
-  blunder: { name: 'Fumble', icon: symbol(`<circle cx="10" cy="14.800" r="8"/><rect x="13.200" y="5.200" width="5" height="4.600" rx="1" transform="rotate(42 15.700 7.500)"/>${stroke(1.9, 'M17 6.300c.8-1.900 2-2.600 3.300-2.200M22.500 1.500l-1 1M22.800 6.300l-1-.7')}${stroke(1.7, 'M5.300 14.500a4.800 4.800 0 0 1 4-4.400', DEEP)}`), color: '#e23b2e', nag: 4 },
+  brilliant: { name: 'Amazing Move', icon: symbol(bang(8) + bang(16)), color: '#26c2a3', nag: 3 },
+  great: { name: 'Super Move', icon: symbol(bang(12)), color: '#749bbf', nag: 1 },
+  tricky: { name: 'Crafty Move', icon: symbol(bang(5.5) + query(15.8)), color: '#7d73a8', nag: 5 },
+  best: { name: 'Best Move', icon: symbol('<path d="M12 1.500l3.200 6.800 7.400.9-5.500 5.100 1.500 7.400L12 18.100l-6.600 3.600 1.500-7.400L1.400 9.200l7.400-.9z"/>'), color: '#81b64c' },
+  excellent: { name: 'Excellent Move', icon: symbol('<path d="M2.500 11h4.500v10H2.500zM8.500 11l4-8.500c1.600 0 2.700 1.200 2.400 2.800L14.200 9H20c1.200 0 2 1.100 1.700 2.200l-2 8c-.3 1.100-1.100 1.800-2.200 1.800h-9z"/>'), color: '#81b64c' },
+  good: { name: 'Good Move', icon: symbol(stroke(4.2, 'M3.500 12.500l5.700 5.700L20.500 6.300')), color: '#95b776' },
+  book: { name: 'Opening Move', icon: symbol('<path d="M11.200 6C8.700 4.400 5.500 3.800 1.800 4v14.200c3.700-.2 6.900.4 9.400 2zM12.800 6c2.500-1.600 5.700-2.200 9.400-2v14.200c-3.700-.2-6.900.4-9.400 2z"/>'), color: '#d5a47d' },
+  forced: { name: 'Forced Move', icon: symbol('<path d="M2.500 8.800H12V3.800L22 12l-10 8.200v-5H2.500z"/>'), color: '#96af8b' },
+  miss: { name: 'Error', icon: symbol(stroke(4.8, 'M5 5l14 14M19 5L5 19')), color: '#ff7769', nag: 2 },
+  inaccuracy: { name: 'Oversight', icon: symbol(query(8) + bang(18.5)), color: '#f7c631', nag: 6 },
+  mistake: { name: 'Slip', icon: symbol(query(12)), color: '#ffa459', nag: 2 },
+  blunder: { name: 'Fumble', icon: symbol(query(6.3) + query(17.7)), color: '#fa412d', nag: 4 },
 };const WORTH = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 
 // Material the side to move wins by capturing on one square, with best play there.
@@ -4912,8 +4900,7 @@ function render() { if (!active) return; renderBoard(); renderPlayers(); renderM
 
 const showsAnalysis = () => game.analysis || !isLive();
 const canMove = () => cursor === nodes.length - 1 && isLive() && !busy && !botTurn();
-const badge = kind => { const b = el('span', { className: 'badge', innerHTML: RATINGS[kind].icon, title: RATINGS[kind].name }); b.style.background = shine(RATINGS[kind].color); return b; };
-function shine(color) { return `radial-gradient(circle at 32% 22%, rgba(255,255,255,.4), transparent 60%), ${color}`; }
+const badge = kind => { const b = el('span', { className: 'badge', innerHTML: RATINGS[kind].icon, title: RATINGS[kind].name }); b.style.background = RATINGS[kind].color; return b; };
 const WEAK = ['inaccuracy', 'mistake', 'miss', 'blunder'];
 
 function renderBoard() {
@@ -5635,7 +5622,7 @@ $('themeChoices').replaceChildren(...[['auto', 'Match device'], ['light', 'Light
 $('themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', showTheme);
 showTheme();
-document.querySelectorAll('b.badge').forEach(b => { b.innerHTML = RATINGS.brilliant.icon; b.style.background = shine(RATINGS.brilliant.color); });
+document.querySelectorAll('b.badge').forEach(b => { b.innerHTML = RATINGS.brilliant.icon; b.style.background = RATINGS.brilliant.color; });
 $('showAll').onclick = () => { $('boardDlg').close(); choose(true); };
 $('disconnect').onclick = () => { leaving = true; device?.gatt.disconnect(); };
 $('copyLog').onclick = async () => {
