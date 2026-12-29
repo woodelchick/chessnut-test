@@ -314,7 +314,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 <section class="home" id="home">
   <h2>Choose how to play</h2>
   <div class="modes" id="modes"></div>
-  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Amazing Archive</strong><span></span></button><button class="mode" id="playersBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6h4.500v6M9.750 20V9h4.500v11M15.500 20V4H20v16M2.500 20h19"/></svg><strong>Players</strong><span></span></button></div>
+  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Amazing Archive</strong><span></span></button><button class="mode" id="playersBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6h4.500v6M9.750 20V9h4.500v11M15.500 20V4H20v16M2.500 20h19"/></svg><strong>Players</strong><span></span></button><button class="mode" id="shareBtn" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="5" width="12" height="9" rx="1.500"/><path d="M5.500 18h6M8.500 14v4"/><rect x="16.500" y="9" width="5" height="10" rx="1.200"/></svg><strong>Share Between Devices</strong><span></span></button></div>
   <button class="btn" id="resume" hidden></button>
   <p id="homeNote" role="status" class="muted" style="margin-top:14px"></p>
 </section>
@@ -387,9 +387,13 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
     <button class="btn" value="cancel">Keep playing</button>
   </div></form></dialog>
 
-<dialog id="gamesDlg"><h2>Saved games</h2><p class="muted">Games are kept in this browser on this device. Deleting a game also takes it out of the Elo ratings.</p>
+<dialog id="gamesDlg"><h2>Saved games</h2><p class="muted"><span id="gamesWhere"></span> Deleting a game also takes it out of the Elo ratings.</p>
   <div id="gameList"></div>
-  <div class="row"><button class="btn" id="saveAll">Save all as PGN</button><button class="btn" data-close>Close</button></div></dialog>
+  <div class="row"><button class="btn" id="saveBackup">Save backup</button><button class="btn" id="loadBackup">Load backup</button><button class="btn" id="saveAll">Save all as PGN</button><button class="btn" data-close>Close</button></div>
+  <p class="muted" id="backupNote" role="status" style="margin-top:12px">A backup holds all games and profiles. Load it on another device to add them there.</p>
+  <input type="file" id="backupFile" accept=".json,application/json" hidden></dialog>
+
+<dialog id="shareDlg" aria-labelledby="shareTitle"><h2 id="shareTitle">Share between devices</h2><div id="shareBody"></div></dialog>
 
 <dialog id="boardDlg"><h2>Settings</h2>
   <fieldset><legend>Appearance</legend><div class="choices three" id="themeChoices"></div></fieldset>
@@ -403,6 +407,16 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
   <div class="row"><button class="btn" id="showAll">Board not listed?</button><button class="btn" id="copyLog">Copy log</button><button class="btn" id="disconnect">Disconnect</button><button class="btn" data-close>Close</button></div></dialog>
 
 <script type="module">
+// The copy on AWS has a file with the address of its online saves. It is remembered, so a slow or
+// failed download never turns sharing off.
+const SAVES = location.hostname.endsWith('.github.io') ? null : await (async () => {
+  const kept = 'chess-recorder-online', good = x => /^https:\/\/\S+$/.test(x?.url) && typeof x.key === 'string' && x.key.trim() !== '';
+  try {
+    const x = await (await fetch('saves.json', { cache: 'no-cache', signal: AbortSignal.timeout(4000) })).json();
+    if (good(x)) { const s = { url: x.url.replace(/\/+$/, ''), key: x.key.trim() }; localStorage.setItem(kept, JSON.stringify(s)); return s; }
+  } catch { /* use the remembered one */ }
+  try { const x = JSON.parse(localStorage.getItem(kept)); return good(x) ? x : null; } catch { return null; }
+})();
 /* chess.js rules library
 Copyright (c) 2025, Jeff Hlywa (jhlywa@gmail.com)
 All rights reserved.
@@ -4506,7 +4520,7 @@ async function chooseBotMove(engine, bot, fen, go = 'movetime 500') {
 const STORE = 'chess-recorder-games', PREFS = 'chess-recorder-prefs';
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function store(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  try { localStorage.setItem(key, JSON.stringify(value)); if (key === STORE || key === PROFILES) { used(); queueSync(); } return true; }
   catch { log('Could not save in this browser. Use Save PGN to keep the game.'); return false; }
 }
 const prefs = { white: '', black: '', name: '', bot: 'normal', color: 'w', lights: true, moves: true, set: 'standard', theme: 'auto', flipped: false, ...load(PREFS, {}) };
@@ -4698,7 +4712,7 @@ const currentRecord = () => ({ ...game, moves: nodes.slice(1).map(n => n.san), s
 function saveGame() {
   const games = load(STORE, []), at = games.findIndex(g => g.id === game.id);
   if (nodes.length > 1) { if (at < 0) games.unshift(currentRecord()); else games[at] = currentRecord(); }
-  else if (at >= 0) games.splice(at, 1);
+  else if (at >= 0) { games.splice(at, 1); forget('games', game.id); }
   else return;
   store(STORE, games);
 }
@@ -4744,7 +4758,7 @@ function pgnOf(g) {
   return `${Object.entries(tags).map(([k, v]) => `[${k} "${quote(v)}"]`).join('\n')}\n\n${lines.join('\n')}\n`;
 }
 function download(text, filename) {
-  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/x-chess-pgn' })), download: filename });
+  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: filename.endsWith('.json') ? 'application/json' : 'application/x-chess-pgn' })), download: filename });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
@@ -5454,11 +5468,14 @@ function changeProfile(id, name) {
   const old = profiles().find(p => p.id === id), to = name.trim();
   if (!store(PROFILES, profiles().map(p => (p.id === id ? { ...p, name: to } : p)))) return;
   if (old.name === to) return;
-  // The games follow the new name.
-  const renamed = (g, c) => (!isBotSide(g, c) && nameKey(nameIn(g, c)) === nameKey(old.name) ? to : nameIn(g, c));
+  renameGames(old.name, to);
+}
+// The games follow the new name.
+function renameGames(from, to) {
+  const renamed = (g, c) => (!isBotSide(g, c) && nameKey(nameIn(g, c)) === nameKey(from) ? to : nameIn(g, c));
   store(STORE, load(STORE, []).map(g => ({ ...g, white: renamed(g, 'w'), black: renamed(g, 'b') })));
   game.white = renamed(game, 'w'); game.black = renamed(game, 'b');
-  for (const k of ['white', 'black', 'name']) if (nameKey(prefs[k]) === nameKey(old.name)) prefs[k] = to;
+  for (const k of ['white', 'black', 'name']) if (nameKey(prefs[k]) === nameKey(from)) prefs[k] = to;
   store(PREFS, prefs);
 }
 
@@ -5513,7 +5530,7 @@ function profileForm(p) {
     const remove = el('button', { type: 'button', className: 'btn danger', textContent: 'Delete profile' });
     remove.onclick = () => {
       if (remove.textContent === 'Delete profile') { remove.textContent = 'Really delete? Games are kept'; return; }
-      store(PROFILES, profiles().filter(x => x.id !== p.id)); openPlayers();
+      forget('players', p.id); store(PROFILES, profiles().filter(x => x.id !== p.id)); openPlayers();
     };
     form.lastChild.append(remove);
   }
@@ -5542,6 +5559,283 @@ function showPlayer(id) {
     el('header', {}, el('h2', { textContent: p.name }), el('p', { className: 'elo-big', textContent: p.elo ?? 'No Elo yet' }), el('p', { className: 'muted', textContent: `${record(p)}.${left > 0 && p.games.length ? ` Still settling: ${p.games.length} of ${SETTLING} games.` : ''}` })),
     el('div', { className: 'modes' }, ...(rows.length ? rows : [el('p', { className: 'muted none', textContent: `The first game against another saved player will set the Elo. Games against the bots do not count.` })])), profileForm(p));
   scrollTo(0, 0);
+}
+
+// ============================================================ Sharing between devices
+// Games and profiles are kept in this browser first. When sharing is on, every record is also kept
+// in a small database on AWS Amplify (see chess-aws) under a long secret family code. Elo and the Amazing Archive are
+// worked out from the games, so they match by themselves.
+// Each online record is { v: version, d: record as text } or, once deleted, { v, x: true }.
+// Nothing is ever removed because it is missing somewhere: only a real delete removes a record.
+const DB = (['localhost', '127.0.0.1'].includes(location.hostname) && load('chess-recorder-test-db', null)) || SAVES;   // address and key are both public: the family code is the secret
+const SYNC = 'chess-recorder-sync', KINDS = { games: STORE, players: PROFILES };
+const CODE = /^[a-z0-9]{24}$/, RECORD_ID = /^[\w-]{1,60}$/;
+let watch = 0, pulledTo = 0, lastUse = 0, asleep = false, wake = null, remote = null, syncTimer = null, syncing = false, syncAgain = false, shareState = 'connecting', offeredCode = '';
+
+const sharing = () => { const s = load(SYNC, null); return DB && s?.code ? s : null; };
+const stable = x => (Array.isArray(x) ? `[${x.map(v => stable(v ?? null)).join()}]` : x && typeof x === 'object' ? `{${Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => `${JSON.stringify(k)}:${stable(x[k])}`).join()}}` : JSON.stringify(x ?? null));
+function fingerprint(record) {
+  const s = stable(record);
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}${s.length}`;
+}
+// Reads an online record, or null if it is damaged. Other devices wrote it, so check it first.
+function readRecord(kind, id, r) {
+  try {
+    const x = JSON.parse(r.d), text = v => typeof v === 'string' && v.length < 200;
+    if (x.id !== id) return null;
+    if (kind === 'players') return text(x.name) && x.name.trim() ? x : null;
+    const fine = text(x.date) && text(x.white) && text(x.black) && text(x.result) && !Number.isNaN(Date.parse(x.date)) && Array.isArray(x.moves) && Array.isArray(x.standIns ?? []) && x.moves.every(text)
+      && (!x.bot || BOTS.some(b => b.id === x.bot)) && (x.ratings ?? []).every(k => k === null || Object.hasOwn(RATINGS, k)) && (x.evals ?? []).every(e => e === null || (typeof e.w === 'number' && text(e.t)));
+    return fine ? x : null;
+  } catch { return null; }
+}
+// Both devices changed the same game: keep the one with more in it.
+function fuller(a, b) {
+  const size = g => [g.moves.length, g.result !== '*' || g.stopped ? 1 : 0, (g.evals ?? []).filter(Boolean).length], x = size(a), y = size(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+// Remembers a real delete, so it reaches the other devices.
+function forget(kind, id) {
+  const s = sharing();
+  if (s && !s.gone[kind].includes(id)) { s.gone[kind].push(id); store(SYNC, s); queueSync(); }
+}
+function queueSync(ms = 1200) {
+  if (!sharing()) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(reconcile, ms);
+}
+
+// Compares this device with the online copy, record by record, and brings both up to date.
+async function reconcile() {
+  if (syncing) { syncAgain = true; return; }
+  const s = sharing();
+  if (!s || !remote) return;
+  syncing = true;
+  let problem = null;
+  try {
+    const pushes = [];
+    let changed = false;
+    for (const kind in KINDS) {
+      const rows = load(KINDS[kind], []), local = new Map(rows.map(r => [r.id, r])), take = new Map(), base = s.base[kind], seen = {}, renames = [];
+      for (const id of new Set([...local.keys(), ...Object.keys(remote[kind]), ...s.gone[kind]])) {
+        const L = local.get(id), R = remote[kind][id], B = base[id], known = B?.v ?? 0;
+        const theirs = R && !R.x ? readRecord(kind, id, R) : null;
+        if (R && !R.x && !theirs && !L) { log(`Skipped a damaged shared record: ${id}`); continue; }
+        const mine = L && fingerprint(L), other = R && (R.x ? 'x' : theirs ? fingerprint(theirs) : '?');
+        const push = () => pushes.push({ kind, id, v: Math.max(known, R?.v ?? 0) + 1, h: mine ?? 'x', record: L });
+        const accept = () => { if (active && kind === 'games' && id === game.id) return; take.set(id, theirs); seen[id] = { v: R.v, h: other }; };
+        if (L) {
+          if (!R) push();
+          else if (mine === other) seen[id] = { v: R.v, h: other };
+          else if (other === '?') push();
+          else {
+            const iChanged = B?.h !== mine, theyChanged = R.v > known;
+            if (theyChanged && !iChanged) accept();
+            else if (theyChanged && !R.x && !(kind === 'games' && fuller(L, theirs))) accept();
+            else push();
+          }
+        } else if (s.gone[kind].includes(id)) {
+          if (!R || R.x) seen[id] = R && { v: R.v, h: 'x' };
+          else if (R.v <= known) { push(); continue; }
+          else accept();   // someone went on with it after the delete: keep it
+        } else if (R.x) seen[id] = { v: R.v, h: 'x' };
+        else accept();
+      }
+      if (take.size) {
+        const next = [...rows.filter(r => !take.has(r.id)), ...[...take.values()].filter(Boolean)];
+        if (kind === 'games') next.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+        if (!store(KINDS[kind], next)) throw new Error('This browser is out of space');
+        changed = true;
+        if (kind === 'players') for (const [id, p] of take) if (p && local.has(id) && local.get(id).name !== p.name) renames.push([local.get(id).name, p.name]);
+      }
+      for (const [from, to] of renames) { renameGames(from, to); syncAgain = true; }
+      for (const id in seen) if (seen[id]) base[id] = seen[id];
+      const waitingDeletes = new Set(pushes.filter(p => !p.record).map(p => p.id));
+      s.gone[kind] = s.gone[kind].filter(id => waitingDeletes.has(id));
+    }
+    // The same person saved on two devices: keep the older profile.
+    const first = new Map(), all = load(PROFILES, []), twins = [];
+    for (const p of [...all].sort((a, b) => (a.id < b.id ? -1 : 1))) { const k = nameKey(p.name); if (first.has(k)) twins.push(p.id); else first.set(k, p); }
+    if (twins.length) { store(PROFILES, all.filter(p => !twins.includes(p.id))); s.gone.players.push(...twins); changed = syncAgain = true; }
+    store(SYNC, s);
+    clearTimeout(syncTimer);
+    if (changed) refreshPages();
+    if (pushes.length) setShare('saving');
+    for (const p of pushes) {
+      if (twins.includes(p.id)) continue;
+      const record = p.record ? { v: p.v, d: JSON.stringify(p.record) } : { v: p.v, x: true };
+      let saved;
+      try { saved = await call('chess_save', { p_code: s.code, p_kind: p.kind, p_id: p.id, p_v: p.v, p_d: record.d ?? null }); }
+      catch (e) { problem = e; if (e.message.startsWith('The server answered 4')) continue; break; }   // one bad record must not hold up the rest
+      const now = sharing();
+      if (now?.code !== s.code) return;
+      if (!saved) {
+        // Another device saved this record first: get its version and compare again.
+        await pull(s.code, watch); syncAgain = true; continue;
+      }
+      now.base[p.kind][p.id] = { v: p.v, h: p.h };
+      if (!p.record) now.gone[p.kind] = now.gone[p.kind].filter(id => id !== p.id);
+      store(SYNC, now);
+      if (remote && !(remote[p.kind][p.id]?.v > p.v)) remote[p.kind][p.id] = record;
+    }
+  } catch (e) { problem = e; }
+  finally { syncing = false; }
+  if (problem) { log(`Sharing: ${problem.message}`); setShare('waiting'); syncAgain = false; queueSync(15000); }
+  else if (syncAgain) { syncAgain = false; queueSync(100); }
+  else setShare('saved');
+}
+
+// ---------- Asking for changes from the other devices
+// The database sleeps when nobody uses it, and the free plan only allows so many hours awake. So the
+// page asks often while it is being used, less often after two quiet minutes, and stops after five.
+async function call(name, args) {
+  const r = await fetch(`${DB.url}/rest/rpc/${name}`, { method: 'POST', headers: { apikey: DB.key, 'content-type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`The server answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
+// Fetches what is new. Returns true if there was anything.
+async function pull(code, turn) {
+  let fresh = remote, at = pulledTo, news = false;
+  for (;;) {
+    const got = await call('chess_changes', { p_code: code, p_since: at });
+    if (turn !== watch) return false;
+    if (got.seq < at) { fresh = null; at = 0; news = true; continue; }   // the online copy was started again
+    fresh ??= { games: {}, players: {} };
+    for (const r of got.rows) {
+      if (!Object.hasOwn(KINDS, r.kind) || !RECORD_ID.test(r.id) || !Number.isFinite(r.v)) continue;
+      if (fresh[r.kind][r.id]?.v >= r.v) continue;
+      fresh[r.kind][r.id] = r.d === null ? { v: r.v, x: true } : { v: r.v, d: r.d };
+      news = true;
+    }
+    at = got.next;
+    if (!got.more) break;
+  }
+  remote = fresh; pulledTo = at;
+  return news;
+}
+const rest = ms => new Promise(r => { wake = r; if (ms) setTimeout(r, ms); });
+async function listen() {
+  const turn = ++watch, s = sharing();
+  wake?.(); remote = null; pulledTo = 0; lastUse = Date.now(); setShare('connecting');
+  if (!s) return;
+  let failed = 0;
+  while (turn === watch) {
+    try {
+      const first = !remote, news = await pull(s.code, turn);
+      if (turn !== watch) return;
+      if (first || news || failed) queueSync(100);
+      failed = 0;
+    } catch (e) {
+      if (turn !== watch) return;
+      if (!failed++) log(`Sharing: ${e.message}`);
+      setShare('waiting');
+    }
+    const quiet = Date.now() - lastUse;
+    if (document.hidden || quiet > 300000) { asleep = true; await rest(0); asleep = false; }
+    else await rest(failed ? Math.min(60000, 5000 * 2 ** failed) : quiet > 120000 ? 20000 : 5000);
+  }
+}
+function used() { lastUse = Date.now(); if (asleep && !document.hidden) wake?.(); }
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, used, { passive: true });
+document.addEventListener('visibilitychange', used);
+addEventListener('online', () => { lastUse = Date.now(); wake?.(); });
+// Shows what arrived, without disturbing a game or something being typed.
+function refreshPages() {
+  if ($('gamesDlg').open) renderGames();
+  if ($('newDlg').open) drawPickers();
+  if (active) { renderPlayers(); return; }
+  if (!$('home').hidden) homeLines();
+  else if (!$('players').hidden && !$('playersBack') && !$('players').querySelector('input').value) openPlayers();
+}
+
+// ---------- Turning it on and off
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+const shareLink = () => `${location.origin}${location.pathname}#share=${sharing().code}`;
+function joinFamily(code) {
+  if (!store(SYNC, { code, base: { games: {}, players: {} }, gone: { games: [], players: [] } })) return;
+  navigator.storage?.persist?.().catch(() => {});
+  listen(); openShare();
+}
+function leaveFamily() { localStorage.removeItem(SYNC); listen(); openShare(); }
+const SHARE_TEXT = { connecting: 'Connecting…', saving: 'Saving…', saved: 'Everything is saved online.', waiting: 'The online storage is not answering. Your games are safe here and will be sent later.' };
+function setShare(state) {
+  shareState = state;
+  if ($('shareState')) $('shareState').textContent = SHARE_TEXT[state];
+  homeLines();
+}
+function homeLines() {
+  $('shareBtn').hidden = !DB;
+  $('shareBtn').lastChild.textContent = sharing() ? SHARE_TEXT[shareState] : 'Keep games, profiles and Elo the same everywhere.';
+  if (!active && !$('home').hidden) homeTexts();
+}
+function openShare() {
+  if (!DB) return;
+  const box = $('shareBody'), s = sharing(), button = (text, main, onclick) => el('button', { type: 'button', className: `btn${main ? ' main' : ''}`, textContent: text, onclick }), say = (t, muted = true) => el('p', { className: muted ? 'muted' : '', textContent: t });
+  const close = button('Close', false, () => $('shareDlg').close());
+  if (offeredCode && offeredCode !== s?.code) {
+    box.replaceChildren(say('Join the shared games from this link?', false), say(`The games and profiles on this device will be added, and everyone sharing will see them.${s ? ' This device will leave the group it is in now.' : ''}`),
+      el('div', { className: 'row' }, button('Join', true, () => { const c = offeredCode; offeredCode = ''; joinFamily(c); }), button('Not now', false, () => { offeredCode = ''; $('shareDlg').close(); })));
+  } else if (s) {
+    const send = button('Send link', true, async () => {
+      const url = shareLink();
+      if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ title: 'Chess Recorder', url }); } catch { /* closed */ } return; }
+      try { await navigator.clipboard.writeText(url); send.textContent = 'Link copied'; } catch { link.select(); send.textContent = 'Press Ctrl+C'; }
+      setTimeout(() => { send.textContent = 'Send link'; }, 2500);
+    });
+    const link = el('input', { readOnly: true, value: shareLink(), onfocus: () => link.select() }), leave = button('Stop sharing here', false, () => { if (leave.textContent === 'Stop sharing here') leave.textContent = 'Really stop? Games stay here'; else leaveFamily(); });
+    const state = el('p', { id: 'shareState', textContent: SHARE_TEXT[shareState] });
+    state.setAttribute('role', 'status');
+    box.replaceChildren(state, el('label', { className: 'field' }, 'Open this link once on each device', link), say('Anyone with this link can see and change your games, so only send it to people you trust.'), el('div', { className: 'row' }, send, leave, close));
+  } else {
+    box.replaceChildren(say('Games, profiles, Elo and the Amazing Archive will be the same on every device you add. Start on one device, then open its link on the others.'), say('Player names and games are stored online with Amazon Web Services (AWS).'),
+      el('div', { className: 'row' }, button('Start sharing', true, () => joinFamily(newCode())), close));
+  }
+  if (!$('shareDlg').open) $('shareDlg').showModal();
+}
+// A share link was opened. The code is taken out of the address bar straight away.
+function openedLink() {
+  const code = location.hash.match(/^#share=(.+)$/)?.[1];
+  if (!code) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!DB || !CODE.test(code)) return;
+  offeredCode = code; openShare();
+}
+addEventListener('hashchange', openedLink);
+
+// ============================================================ Backup file
+// Holds every game and profile. Loading one only ever adds: nothing on this device is removed.
+$('saveBackup').onclick = () => {
+  const games = load(STORE, []), players = load(PROFILES, []), d = new Date(), pad = n => String(n).padStart(2, '0');
+  download(JSON.stringify({ app: 'chess-recorder', version: 1, saved: d.toISOString(), games, players }), `chess-backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`);
+  $('backupNote').textContent = `Backup saved with ${count(games.length, 'game')} and ${count(players.length, 'player')}. Look in Downloads.`;
+};
+$('loadBackup').onclick = () => $('backupFile').click();
+$('backupFile').onchange = async () => {
+  const file = $('backupFile').files[0];
+  $('backupFile').value = '';
+  if (file) $('backupNote').textContent = loadBackup(await file.text().catch(() => ''));
+};
+function loadBackup(text) {
+  let b;
+  try { b = JSON.parse(text); } catch { b = null; }
+  if (b?.app !== 'chess-recorder' || !Array.isArray(b.games) || !Array.isArray(b.players)) return 'That is not a Chess Recorder backup file.';
+  const good = (kind, list) => list.filter(x => x && RECORD_ID.test(x.id) && readRecord(kind, x.id, { d: JSON.stringify(x) }));
+  const games = new Map(load(STORE, []).map(g => [g.id, g])), players = load(PROFILES, []), newGames = good('games', b.games), newPlayers = good('players', b.players);
+  let added = 0, updated = 0, joined = 0;
+  for (const g of newGames) {
+    const mine = games.get(g.id);
+    if (!mine) added++;
+    else if (g.id !== game.id && fuller(g, mine)) updated++;   // the backup has more of this game
+    else continue;
+    games.set(g.id, g);
+  }
+  for (const p of newPlayers) if (!players.some(x => x.id === p.id || nameKey(x.name) === nameKey(p.name))) { players.push(p); joined++; }
+  if (!store(PROFILES, players) || !store(STORE, [...games.values()].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0)))) return 'This browser is out of space. Not everything was added.';
+  refreshPages();
+  const bad = b.games.length + b.players.length - newGames.length - newPlayers.length;
+  return `Added ${count(added, 'game')} and ${count(joined, 'player')}.${updated ? ` Updated ${count(updated, 'game')}.` : ''}${bad ? ` Skipped ${bad} that could not be read.` : ''}`;
 }
 
 // ============================================================ Bluetooth (Chessnut Air)
@@ -5803,13 +6097,16 @@ function showHome() {
   active = false; run++; engine.cancel(); progress = null; busy = ''; note = null;
   clearTimeout(settleTimer); clearTimeout(complainTimer);
   updateLights();
+  $('brilliant').hidden = $('players').hidden = true; $('home').hidden = false; $('play').hidden = true;
+  homeLines(); queueSync(200);   // changes that waited for the open game
+}
+function homeTexts() {
   const g = unfinished();
   $('resume').hidden = !g;
   if (g) $('resume').textContent = `Continue ${g.white} vs ${g.black}`;
   const shots = brilliantMoves().length;
   $('brilliantBtn').lastChild.textContent = shots ? `${shots} Amazing ${shots === 1 ? 'Move' : 'Moves'} from your games.` : 'Your Amazing Moves will be kept here.';
   $('playersBtn').lastChild.textContent = ranked().slice(0, 3).map(p => `${p.name} ${p.elo ?? '(new)'}`).join(', ') || 'Save profiles and follow your Elo ratings.';
-  $('brilliant').hidden = $('players').hidden = true; $('home').hidden = false; $('play').hidden = true;
 }
 function showGame() {
   active = true;
@@ -5886,12 +6183,13 @@ document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.clo
 
 function renderGames() {
   const games = load(STORE, []);
+  $('gamesWhere').textContent = sharing() ? 'Games are shared with your other devices.' : 'Games are kept in this browser on this device.';
   $('saveAll').disabled = !games.length;
   $('gameList').replaceChildren(...(games.length ? games.map(g => {
     const remove = el('button', { className: 'btn danger', textContent: 'Delete' });
     remove.onclick = () => {
       if (remove.textContent === 'Delete') { remove.textContent = 'Really delete?'; return; }
-      store(STORE, load(STORE, []).filter(x => x.id !== g.id));
+      forget('games', g.id); store(STORE, load(STORE, []).filter(x => x.id !== g.id));
       if (g.id === game.id) { newGame(); showHome(); }
       else if (!active) showHome();
       renderGames();
@@ -5906,6 +6204,7 @@ function renderGames() {
   }) : [el('p', { textContent: 'No games yet. They are saved automatically as you play.' })]));
 }
 $('brilliantBtn').onclick = $('brilliantNav').onclick = openBrilliant;
+$('shareBtn').onclick = openShare;
 $('playersBtn').onclick = $('playersNav').onclick = openPlayers;
 $('gamesBtn').onclick = () => { renderGames(); $('gamesDlg').showModal(); };
 $('saveAll').onclick = () => download(load(STORE, []).map(pgnOf).join('\n'), 'chess-games.pgn');
@@ -5948,6 +6247,8 @@ log('Page ready');
 newGame();
 showHome();
 renderConnection();
+if (sharing()) listen();
+openedLink();
 
 </script>
 </body>
