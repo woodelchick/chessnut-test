@@ -5396,15 +5396,13 @@ function standings() {
   const a = localStorage.getItem(PROFILES), b = localStorage.getItem(STORE);
   if (eloCache.a === a && eloCache.b === b && eloCache.players) return eloCache;
   const players = new Map(profiles().map(p => [nameKey(p.name), { ...p, elo: p.start, games: [] }])), byGame = {};
-  const done = load(STORE, []).filter(g => g.result !== '*' && !g.stopped && g.moves.length).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  const done = load(STORE, []).filter(g => !g.bot && g.result !== '*' && !g.stopped && g.moves.length).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
   for (const g of done) {
-    const side = c => (isBotSide(g, c) ? undefined : players.get(nameKey(nameIn(g, c)))), who = { w: side('w'), b: side('b') };
-    if (who.w && who.w === who.b) continue;
-    const eloAt = c => (isBotSide(g, c) ? BOTS.find(x => x.id === g.bot)?.elo : who[c]?.elo), before = { w: eloAt('w'), b: eloAt('b') };
-    if (before.w === undefined || before.b === undefined) continue;   // an opponent without a rating
+    const side = c => players.get(nameKey(nameIn(g, c))), who = { w: side('w'), b: side('b') };
+    if (!who.w || !who.b || who.w === who.b) continue;   // only games between two saved players count
+    const before = { w: who.w.elo, b: who.b.elo };
     for (const c of 'wb') {
       const p = who[c];
-      if (!p) continue;
       const result = g.result === '1/2-1/2' ? 0.5 : (g.result === '1-0') === (c === 'w') ? 1 : 0, like = playedLike(g, c);
       const change = eloChange({ elo: before[c], foe: before[other(c)], result, like, played: p.games.length });
       p.elo += change;
@@ -5476,7 +5474,7 @@ function openPlayers() {
   showHome();   // leaves the current game safely saved
   $('home').hidden = true; $('players').hidden = false;
   const all = ranked();
-  $('players').replaceChildren(el('header', {}, el('h2', { textContent: 'Players' }), el('p', { className: 'muted', textContent: all.length ? 'Choose a player to see their games.' : 'Save a profile for each person who plays. Their Elo rating changes after every rated game.' })),
+  $('players').replaceChildren(el('header', {}, el('h2', { textContent: 'Players' }), el('p', { className: 'muted', textContent: all.length ? 'Choose a player to see their games.' : 'Save a profile for each person who plays. Their Elo rating changes when they play each other, not when they play a bot.' })),
     ...(all.length ? [el('div', { className: 'modes' }, ...all.map(p => el('button', { className: 'person', onclick: () => showPlayer(p.id) }, el('strong', { textContent: p.name }), el('b', { textContent: p.elo }), el('span', { textContent: record(p) }), el('span', { textContent: p.games.length ? `${signed(p.games.at(-1).change)} last game` : 'Starting Elo' }))))] : []),
     profileForm(null), howItWorks());
   scrollTo(0, 0);
@@ -5508,7 +5506,7 @@ function profileForm(p) {
 }
 function howItWorks() {
   return el('details', { className: 'how' }, el('summary', { textContent: 'How Elo works here' }), ...[
-    'Beating a stronger opponent earns more points than beating a weaker one. Games against the bots and against other saved players count.',
+    'Beating a stronger opponent earns more points than beating a weaker one. Only games between two saved players count. Games against the bots never change a rating.',
     'If the game was analyzed, half of the change comes from the result and half from how well the player played. A win never costs points, and a loss never earns them.',
     'The first 10 games move the rating twice as fast, so it settles quickly. Unfinished games, stopped games and games against someone without a profile do not count.',
     'This is an estimate for games on this app. It is not the same as a chess.com or official rating.',
@@ -5523,7 +5521,7 @@ function showPlayer(id) {
     el('span', { textContent: `${new Date(x.g.date).toLocaleDateString([], { dateStyle: 'medium' })}. ${x.like ? `Played like about ${x.like}.` : x.g.ratings?.some(Boolean) ? 'Too short to judge the play.' : 'Not analyzed.'}` }), el('span', { textContent: x.after })));
   $('players').replaceChildren(el('button', { className: 'btn', id: 'playersBack', textContent: '← All players', onclick: openPlayers }),
     el('header', {}, el('h2', { textContent: p.name }), el('p', { className: 'elo-big', textContent: p.elo }), el('p', { className: 'muted', textContent: `${record(p)}.${left > 0 ? ` Still settling: ${p.games.length} of ${SETTLING} games.` : ''}` })),
-    el('div', { className: 'modes' }, ...(rows.length ? rows : [el('p', { className: 'muted none', textContent: `Choose ${p.name} when you start a game, and it will show up here.` })])), profileForm(p));
+    el('div', { className: 'modes' }, ...(rows.length ? rows : [el('p', { className: 'muted none', textContent: `Games against other saved players will show up here. Games against the bots do not change Elo.` })])), profileForm(p));
   scrollTo(0, 0);
 }
 
