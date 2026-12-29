@@ -4528,6 +4528,7 @@ const bot = () => BOTS.find(b => b.id === game.bot);
 const botTurn = () => !!game.bot && isLive() && turnOf(live().fen) !== game.human;
 const botMovedLast = () => !!game.bot && nodes.length > 1 && live().color !== game.human;
 const linked = () => !!(characteristic && physical);
+const usesBoard = () => linked() || connection === 'retry';   // moves made during a short drop still go on the board
 const boardMatches = () => !linked() || same(seen(), live().phys);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -4562,7 +4563,7 @@ function push(m, standIn = false) {
 }
 function commit(m, standIn, onScreen = false) {
   push(m, standIn);
-  live().needsBoard = onScreen && linked();
+  live().needsBoard = onScreen && usesBoard();
   afterChange();
 }
 const canReopen = () => !isLive() && !AUTO.has(game.reason);
@@ -4572,7 +4573,7 @@ function undo() {
   if (canReopen()) { game.result = '*'; game.reason = ''; game.stopped = false; }
   else {
     do nodes.pop(); while (game.bot && nodes.length > 1 && turnOf(live().fen) !== game.human);
-    live().needsBoard = linked();
+    live().needsBoard = usesBoard();
   }
   afterChange();
 }
@@ -4646,7 +4647,7 @@ async function step() {
       }
       push(m);
       if (result) live().eval = result;
-      live().needsBoard = linked();
+      live().needsBoard = usesBoard();
       afterChange();
       return;
     }
@@ -5609,71 +5610,117 @@ async function choose(showAll) {
   if (device !== picked) { device?.removeEventListener('gattserverdisconnected', onLost); device = picked; device.addEventListener('gattserverdisconnected', onLost); }
   await connect();
 }
-// Bluetooth often fails on the first try, so try three times before giving up.
-async function reach() {
-  for (let attempt = 1; ; attempt++) {
-    try { return await device.gatt.connect(); }
-    catch (e) {
-      log(`Try ${attempt} of 3: ${e.name}: ${e.message}`);
-      if (attempt === 3) throw e;
-      await sleep(700 * attempt);
-    }
-  }
-}
+// Gives up on a Bluetooth step that never answers.
+const within = (ms, job) => { let t; return Promise.race([job, new Promise((_, no) => { t = setTimeout(() => no(new Error(`No answer in ${ms / 1000} seconds`)), ms); })]).finally(() => clearTimeout(t)); };
+let leaving = false, linking = false, retry = 0, gaveUp = false, since = 0, pulse = null;
+const RETRIES = 30, PULSE = 20000, DROPS = 'chess-recorder-drops';
 // Let go of the board when the page closes or refreshes, so it can be found again.
-addEventListener('pagehide', () => { if (device?.gatt.connected) { leaving = true; device.gatt.disconnect(); } });
-async function connect() {  setConnection('busy');
+addEventListener('pagehide', () => { retry++; if (device?.gatt.connected) { leaving = true; device.gatt.disconnect(); } });
+// One try at opening the connection. Throws if any step fails.
+async function link() {
+  linking = true;
   try {
-    const server = await reach();
-    const [data, ctrl] = await Promise.all([server.getPrimaryService(DATA_SERVICE), server.getPrimaryService(CTRL_SERVICE)]);
-    const [positions, write] = await Promise.all([data.getCharacteristic(DATA_CHAR), ctrl.getCharacteristic(WRITE_CHAR)]);
-    physical = null; lastPacket = lastReply = lit = ''; queue = Promise.resolve();
-    positions.oncharacteristicvaluechanged = e => onPacket(bytesOf(e.target.value));
-    await positions.startNotifications();
-    try {
-      const reply = await ctrl.getCharacteristic(REPLY_CHAR);
-      reply.oncharacteristicvaluechanged = e => onReply(bytesOf(e.target.value));
-      await reply.startNotifications();
-    } catch (e) { log(`Battery level unavailable: ${e.message}`); }
-    characteristic = write;
-    await send(new Uint8Array([0x21, 0x01, 0x00]));
-    log(`Connected to ${device.name || 'board'}`);
-    note = null;
-    setConnection('on');
-    send(new Uint8Array([0x29, 0x01, 0x00])).catch(() => {});
-    updateLights(); keepAwake();
+    const server = await within(15000, device.gatt.connect());
+    await within(15000, (async () => {
+      const [data, ctrl] = await Promise.all([server.getPrimaryService(DATA_SERVICE), server.getPrimaryService(CTRL_SERVICE)]);
+      const [positions, write] = await Promise.all([data.getCharacteristic(DATA_CHAR), ctrl.getCharacteristic(WRITE_CHAR)]);
+      physical = null; lastPacket = lastReply = lit = ''; queue = Promise.resolve();
+      positions.oncharacteristicvaluechanged = e => onPacket(bytesOf(e.target.value));
+      await positions.startNotifications();
+      try {
+        const reply = await ctrl.getCharacteristic(REPLY_CHAR);
+        reply.oncharacteristicvaluechanged = e => onReply(bytesOf(e.target.value));
+        await reply.startNotifications();
+      } catch (e) { log(`Battery level unavailable: ${e.message}`); }
+      characteristic = write;
+      await send(new Uint8Array([0x21, 0x01, 0x00]));
+    })());
+    if (!device.gatt.connected) throw new Error('The connection dropped again');
   } catch (e) {
-    log(`${e.name}: ${e.message}`);
-    characteristic = null;
-    if (device.gatt.connected) device.gatt.disconnect();
-    setConnection('off');
-    tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones. Then try again.' });
-  }
+    characteristic = null; physical = null;
+    device.gatt.disconnect();   // also stops a try that is still going
+    throw e;
+  } finally { linking = false; }
+  log(`Connected to ${device.name || 'board'}`);
+  note = null; since = Date.now(); gaveUp = false;
+  setConnection('on');
+  clearInterval(pulse); pulse = setInterval(checkBoard, PULSE); checkBoard();
+  updateLights(); keepAwake();
 }
-let leaving = false;
-function onLost() {
-  characteristic = null; physical = null; battery = '';
-  clearTimeout(settleTimer); clearTimeout(complainTimer);
-  wakeLock?.release().catch(() => {}); wakeLock = null;
-  log('Disconnected');
-  setConnection('off');
-  tell(leaving ? null : { kind: 'warn', title: 'Board disconnected', text: 'Your game is saved. Reconnect to carry on.' });
+// Asks for the battery level now and then. This keeps the connection in use and notices one that has died quietly.
+async function checkBoard() {
+  if (connection !== 'on' || linking) return;
+  try { await within(10000, send(new Uint8Array([0x29, 0x01, 0x00]))); }
+  catch (e) { if (connection === 'on' && !linking) { log(`Board check failed: ${e.message}`); if (device.gatt.connected) device.gatt.disconnect(); else onLost(); } }
+}
+// Bluetooth often fails on the first try, so try three times before giving up.
+async function connect() {
+  const id = ++retry;
   leaving = false;
+  setConnection('busy');
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try { await link(); return; }
+    catch (e) { log(`Try ${attempt} of 3: ${e.name}: ${e.message}`); }
+    if (id !== retry) return;
+    if (attempt < 3) await sleep(700 * attempt);
+    if (id !== retry) return;
+  }
+  setConnection('off');
+  tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones. Then try again.' });
 }
-function setConnection(state) { connection = state; $('homeNote').textContent = { on: 'Board connected. Choose how to play.', busy: 'Connecting to the board…', off: '' }[state]; renderConnection(); if (active) renderStatus(); }
+// After a drop: keep trying for a few minutes. The game goes on where it was.
+async function reconnect() {
+  const id = ++retry;
+  gaveUp = false;
+  setConnection('retry');
+  tell({ kind: 'warn', title: 'Board disconnected', text: 'Reconnecting by itself. Your game is saved.' });
+  for (let attempt = 1; attempt <= RETRIES; attempt++) {
+    await sleep(Math.min(5000, 400 * attempt));
+    if (id !== retry) return;
+    try { await link(); log(`Reconnected on try ${attempt}`); return; }
+    catch (e) { log(`Reconnect try ${attempt}: ${e.name}: ${e.message}`); }
+    if (id !== retry) return;
+  }
+  gaveUp = true;
+  wakeLock?.release().catch(() => {});
+  setConnection('off');
+  tell({ kind: 'warn', title: 'Board disconnected', text: 'Your game is saved. Check that the board is on, then choose Reconnect.' });
+}
+function onLost() {
+  if (linking || connection !== 'on') return;   // a failed try: connect() and reconnect() handle it
+  characteristic = null; physical = null; battery = ''; lifted = null;
+  clearTimeout(settleTimer); clearTimeout(complainTimer); clearInterval(pulse);
+  if (leaving) { leaving = false; endLink(); return; }
+  const s = Math.round((Date.now() - since) / 1000), text = `Dropped after ${s >= 60 ? `${Math.floor(s / 60)} min ` : ''}${s % 60} s, page ${document.hidden ? 'hidden' : 'visible'}`;
+  log(text);
+  store(DROPS, [...load(DROPS, []), `${new Date().toLocaleString()}  ${text}`].slice(-20));   // kept after a refresh
+  reconnect();
+}
+function endLink() {
+  wakeLock?.release().catch(() => {});
+  log('Disconnected');
+  setConnection('off'); tell(null);
+}
+// The Disconnect button. Also stops the reconnecting.
+function hangUp() {
+  retry++;
+  if (connection === 'on') { leaving = true; device.gatt.disconnect(); }
+  else { device?.gatt.disconnect(); endLink(); }
+}function setConnection(state) { connection = state; $('homeNote').textContent = { on: 'Board connected. Choose how to play.', busy: 'Connecting to the board…', retry: '', off: '' }[state]; renderConnection(); if (active) renderStatus(); }
 function renderConnection() {
   const b = $('connect');
-  b.className = connection; b.disabled = connection === 'busy';
-  b.lastChild.textContent = connection === 'on' ? (battery ? `Board ${battery.split(',')[0]}` : 'Board on') : connection === 'busy' ? 'Connecting…' : device ? 'Reconnect' : 'Connect board';
-  $('boardInfo').textContent = connection === 'on' ? `Connected to ${device.name || 'board'}.${battery ? ` Battery ${battery}.` : ''}` : 'Not connected.';
-  $('disconnect').disabled = connection !== 'on';
+  const trying = connection === 'busy' || connection === 'retry';
+  b.className = trying ? 'busy' : connection; b.disabled = trying;
+  b.lastChild.textContent = connection === 'on' ? (battery ? `Board ${battery.split(',')[0]}` : 'Board on') : connection === 'busy' ? 'Connecting…' : connection === 'retry' ? 'Reconnecting…' : device ? 'Reconnect' : 'Connect board';
+  $('boardInfo').textContent = connection === 'on' ? `Connected to ${device.name || 'board'}.${battery ? ` Battery ${battery}.` : ''}` : connection === 'retry' ? 'Reconnecting…' : 'Not connected.';
+  $('disconnect').disabled = connection !== 'on' && connection !== 'retry';
   $('showAll').disabled = connection !== 'off';
 }
 async function keepAwake() {   // phones pause web pages when the screen turns off
-  if (connection !== 'on' || wakeLock || document.hidden) return;
-  try { wakeLock = await navigator.wakeLock?.request('screen'); wakeLock?.addEventListener('release', () => { wakeLock = null; }); } catch { /* not supported or refused */ }
+  if ((connection !== 'on' && connection !== 'retry') || wakeLock || document.hidden) return;
+  try { wakeLock = await navigator.wakeLock?.request('screen'); wakeLock?.addEventListener('release', () => { wakeLock = null; }); } catch (e) { log(`Could not keep the screen on: ${e.message}`); }
 }
-document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('visibilitychange', () => { keepAwake(); if (!document.hidden && gaveUp && connection === 'off') reconnect(); });
 
 // ============================================================ Board lights
 const ALL = Array.from({ length: 64 }, (_, i) => i), FLASH = 400;
@@ -5862,7 +5909,7 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change', showTheme);
 showTheme();
 document.querySelectorAll('b.badge').forEach(b => { b.innerHTML = RATINGS.brilliant.icon; b.style.background = RATINGS.brilliant.color; });
 $('showAll').onclick = () => { $('boardDlg').close(); choose(true); };
-$('disconnect').onclick = () => { leaving = true; device?.gatt.disconnect(); };
+$('disconnect').onclick = hangUp;
 $('copyLog').onclick = async () => {
   try { await navigator.clipboard.writeText(logLines.join('\n')); $('copyLog').textContent = 'Copied'; }
   catch { getSelection().selectAllChildren($('log')); $('copyLog').textContent = 'Selected'; }
@@ -5870,6 +5917,7 @@ $('copyLog').onclick = async () => {
 };
 
 window.chessRecorder = { Chess, pgn: () => pgnOf(currentRecord()), fen: () => live().fen, nodes: () => nodes, inBook, rateMove, ratings: RATINGS, busy: () => busy, standings, playedLike, firstElo, eloChange };   // for troubleshooting
+for (const d of load(DROPS, [])) logLines.push(`Earlier: ${d}`);
 log('Page ready');
 newGame();
 showHome();
