@@ -4663,6 +4663,7 @@ async function step() {
   if (live().needsBoard && linked()) { if (boardMatches()) settled(); else setNote(explain()); }
   else if (waited && linked()) recheck();   // a move made too early counts now
   updateLights();
+  if (id === run && needsFirstElo()) analyzeGame();
 }
 
 async function analyzeGame() {
@@ -5355,8 +5356,8 @@ function picture(m, { view = m.color, logo = true, delay = 450 } = {}) {
 // worked out from the saved games, oldest first, so deleting, reopening or analyzing a game keeps
 // them right.
 const PROFILES = 'chess-recorder-profiles';
-const LEVELS = [[400, 'New to chess'], [800, 'Casual player'], [1200, 'Experienced'], [1600, 'Strong club player']];
-const SETTLING = 10, MIN_ELO = 100;   // the first ten games move a rating twice as fast
+const FIRST_MOVES = 5;   // moves needed to judge a first game
+const SETTLING = 10, MIN_ELO = 100, MAX_FIRST = 2000;   // the first ten games move a rating twice as fast
 const nameKey = s => String(s ?? '').trim().toLowerCase();
 const RESERVED = new Set(['', 'white', 'black', 'you']);   // what a side is called when no name is typed
 const profiles = () => load(PROFILES, []);
@@ -5368,7 +5369,7 @@ const nameIn = (g, c) => (c === 'w' ? g.white : g.black);
 // the app's own bots play each other, so it is a rough guide.
 const PLAYED_LIKE = [[1.2, 2400], [2.5, 2000], [3.3, 1500], [5, 1100], [7.4, 700], [18.5, 200], [25, 100]];
 // Only moves that say something about skill count: no opening moves, forced moves or decided games.
-function playedLike(g, color) {
+function playedLike(g, color, least = 8) {
   const mine = w => (color === 'w' ? w : 100 - w), lost = [];
   if (g.evals?.length !== g.moves.length + 1 || !g.evals.every(Boolean)) return null;
   for (let i = color === 'w' ? 1 : 2; i <= g.moves.length; i += 2) {
@@ -5376,7 +5377,7 @@ function playedLike(g, color) {
     if (!kind || kind === 'book' || kind === 'forced' || before < 5 || before > 95) continue;
     lost.push(kind === 'best' || kind === 'great' ? 0 : Math.min(40, Math.max(0, before - mine(g.evals[i].w))));
   }
-  if (lost.length < 8) return null;   // too few to judge
+  if (lost.length < least) return null;   // too few to judge
   const x = lost.reduce((s, v) => s + v, 0) / lost.length, at = PLAYED_LIKE.findIndex(([loss]) => x <= loss);
   if (at === 0) return PLAYED_LIKE[0][1];
   if (at < 0) return PLAYED_LIKE.at(-1)[1];
@@ -5391,29 +5392,36 @@ function eloChange({ elo, foe, result, like, played }) {
   const change = result === 1 ? Math.max(0, raw) : result === 0 ? Math.min(0, raw) : raw;
   return Math.max(MIN_ELO, elo + change) - elo;
 }
+// Nobody starts with a rating. The first game sets it: how well the player played, and a little for the result.
+function firstElo(g, color, result) {
+  const like = playedLike(g, color, FIRST_MOVES);
+  return like === null ? null : Math.min(MAX_FIRST, Math.max(MIN_ELO, like + (result - 0.5) * 200));
+}
 let eloCache = {};
 function standings() {
   const a = localStorage.getItem(PROFILES), b = localStorage.getItem(STORE);
   if (eloCache.a === a && eloCache.b === b && eloCache.players) return eloCache;
-  const players = new Map(profiles().map(p => [nameKey(p.name), { ...p, elo: p.start, games: [] }])), byGame = {};
+  const players = new Map(profiles().map(p => [nameKey(p.name), { ...p, elo: null, games: [], waiting: [] }])), byGame = {};
   const done = load(STORE, []).filter(g => !g.bot && g.result !== '*' && !g.stopped && g.moves.length).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
   for (const g of done) {
     const side = c => players.get(nameKey(nameIn(g, c))), who = { w: side('w'), b: side('b') };
     if (!who.w || !who.b || who.w === who.b) continue;   // only games between two saved players count
-    const before = { w: who.w.elo, b: who.b.elo };
+    const result = c => (g.result === '1/2-1/2' ? 0.5 : (g.result === '1-0') === (c === 'w') ? 1 : 0);
+    const before = { w: who.w.elo ?? firstElo(g, 'w', result('w')), b: who.b.elo ?? firstElo(g, 'b', result('b')) };
     for (const c of 'wb') {
-      const p = who[c];
-      const result = g.result === '1/2-1/2' ? 0.5 : (g.result === '1-0') === (c === 'w') ? 1 : 0, like = playedLike(g, c);
-      const change = eloChange({ elo: before[c], foe: before[other(c)], result, like, played: p.games.length });
-      p.elo += change;
-      const entry = { g, color: c, result, like, change, after: p.elo };
+      const p = who[c], first = p.elo === null;
+      if (before[c] === null || (!first && before[other(c)] === null)) { p.waiting.push({ g, color: c, result: result(c) }); continue; }
+      const like = playedLike(g, c, first ? FIRST_MOVES : undefined);
+      const change = first ? null : eloChange({ elo: before[c], foe: before[other(c)], result: result(c), like, played: p.games.length });
+      p.elo = before[c] + (change ?? 0);
+      const entry = { g, color: c, result: result(c), like, change, after: p.elo };
       p.games.push(entry);
       (byGame[g.id] ??= {})[c] = entry;
     }
   }
   return (eloCache = { a, b, players, byGame });
 }
-const ranked = () => [...standings().players.values()].sort((x, y) => y.elo - x.elo || x.name.localeCompare(y.name));
+const ranked = () => [...standings().players.values()].sort((x, y) => (y.elo ?? -1) - (x.elo ?? -1) || x.name.localeCompare(y.name));
 const signed = n => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 // For the game on screen: the rating next to a name, and what the game did to it.
 function eloBeside(c) {
@@ -5422,19 +5430,28 @@ function eloBeside(c) {
   return s.byGame[game.id]?.[c]?.after ?? s.players.get(nameKey(nameIn(game, c)))?.elo ?? null;
 }
 function eloNews() {
-  const got = standings().byGame[game.id];
-  return got ? ['w', 'b'].filter(c => got[c]).map(c => ` ${nameIn(game, c)}'s Elo: ${got[c].after} (${signed(got[c].change)}).`).join('') : '';
+  const got = standings().byGame[game.id] ?? {}, news = ['w', 'b'].filter(c => got[c]).map(c => (got[c].change === null ? ` ${nameIn(game, c)}'s first Elo: ${got[c].after}.` : ` ${nameIn(game, c)}'s Elo: ${got[c].after} (${signed(got[c].change)}).`));
+  const left = waitingHere().filter(c => !got[c]).map(c => nameIn(game, c)).join(' and ');
+  if (left) news.push(progress ? ` Working out the first Elo for ${left}.` : nodes.every(n => n.eval) ? ` This game was too short to work out an Elo for ${left}.` : ` Analyze the game to work out the Elo for ${left}.`);
+  return news.join('');
 }
+// The sides of the finished game on screen that still have no rating.
+function waitingHere() {
+  if (game.bot || game.result === '*' || game.stopped) return [];
+  const p = { w: standings().players.get(nameKey(game.white)), b: standings().players.get(nameKey(game.black)) };
+  return p.w && p.b && p.w !== p.b ? ['w', 'b'].filter(c => p[c].elo === null) : [];
+}
+const needsFirstElo = () => waitingHere().length > 0 && nodes.some(n => !n.eval);
 
 // ---------- Saving
 const nameProblem = (name, self) => (RESERVED.has(nameKey(name)) ? 'Type a name first. White, Black and You cannot be used.' : profiles().some(p => p.id !== self && nameKey(p.name) === nameKey(name)) ? 'There is already a player with that name.' : '');
-function addProfile(name, start = 800) {
-  const p = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: name.trim(), start };
+function addProfile(name) {
+  const p = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: name.trim() };
   return store(PROFILES, [...profiles(), p]) ? p : null;
 }
-function changeProfile(id, name, start) {
+function changeProfile(id, name) {
   const old = profiles().find(p => p.id === id), to = name.trim();
-  if (!store(PROFILES, profiles().map(p => (p.id === id ? { ...p, name: to, start } : p)))) return;
+  if (!store(PROFILES, profiles().map(p => (p.id === id ? { ...p, name: to } : p)))) return;
   if (old.name === to) return;
   // The games follow the new name.
   const renamed = (g, c) => (!isBotSide(g, c) && nameKey(nameIn(g, c)) === nameKey(old.name) ? to : nameIn(g, c));
@@ -5452,7 +5469,7 @@ function namePicker(input, rival) {
   const draw = () => {
     const now = nameKey(input.value), all = ranked();
     box.replaceChildren(...all.map(p => {
-      const b = el('button', { type: 'button', onclick: () => { input.value = p.name; if (rival && nameKey(rival.value) === nameKey(p.name)) rival.value = ''; drawPickers(); } }, p.name, el('span', { textContent: p.elo }));
+      const b = el('button', { type: 'button', onclick: () => { input.value = p.name; if (rival && nameKey(rival.value) === nameKey(p.name)) rival.value = ''; drawPickers(); } }, p.name, el('span', { textContent: p.elo ?? 'New' }));
       b.setAttribute('aria-pressed', nameKey(p.name) === now);
       return b;
     }));
@@ -5474,24 +5491,21 @@ function openPlayers() {
   showHome();   // leaves the current game safely saved
   $('home').hidden = true; $('players').hidden = false;
   const all = ranked();
-  $('players').replaceChildren(el('header', {}, el('h2', { textContent: 'Players' }), el('p', { className: 'muted', textContent: all.length ? 'Choose a player to see their games.' : 'Save a profile for each person who plays. Their Elo rating changes when they play each other, not when they play a bot.' })),
-    ...(all.length ? [el('div', { className: 'modes' }, ...all.map(p => el('button', { className: 'person', onclick: () => showPlayer(p.id) }, el('strong', { textContent: p.name }), el('b', { textContent: p.elo }), el('span', { textContent: record(p) }), el('span', { textContent: p.games.length ? `${signed(p.games.at(-1).change)} last game` : 'Starting Elo' }))))] : []),
+  $('players').replaceChildren(el('header', {}, el('h2', { textContent: 'Players' }), el('p', { className: 'muted', textContent: all.length ? 'Choose a player to see their games.' : 'Save a profile for each person who plays. Their first game against each other sets their Elo.' })),
+    ...(all.length ? [el('div', { className: 'modes' }, ...all.map(p => el('button', { className: 'person', onclick: () => showPlayer(p.id) }, el('strong', { textContent: p.name }), el('b', { textContent: p.elo ?? 'New' }), el('span', { textContent: record(p) }), el('span', { textContent: !p.games.length ? 'No Elo yet' : p.games.length === 1 ? 'First Elo' : `${signed(p.games.at(-1).change)} last game` }))))] : []),
     profileForm(null), howItWorks());
   scrollTo(0, 0);
 }
 function profileForm(p) {
   const input = el('input', { maxLength: 40, autocomplete: 'off', value: p?.name ?? '' }), problem = el('p', { className: 'problem' });
   problem.setAttribute('role', 'alert');
-  const levels = LEVELS.map(([elo, text]) => el('label', {}, el('input', { type: 'radio', name: 'level', value: elo, checked: elo === (p?.start ?? 800) }), text, el('span', { textContent: elo })));
-  const form = el('form', { className: 'profile' }, el('h3', { textContent: p ? 'Edit profile' : 'New player' }), el('label', { className: 'field' }, 'Name', input),
-    el('fieldset', {}, el('legend', { textContent: 'Starting level' }), el('div', { className: 'choices' }, ...levels)), problem, el('div', { className: 'row' }, el('button', { className: 'btn main', textContent: p ? 'Save changes' : 'Save profile' })));
+  const form = el('form', { className: 'profile' }, el('h3', { textContent: p ? 'Edit profile' : 'New player' }), el('label', { className: 'field' }, 'Name', input), problem, el('div', { className: 'row' }, el('button', { className: 'btn main', textContent: p ? 'Save changes' : 'Save profile' })));
   form.onsubmit = e => {
     e.preventDefault();
-    const start = +form.querySelector('[name=level]:checked').value;
     problem.textContent = nameProblem(input.value, p?.id);
     if (problem.textContent) { input.focus(); return; }
-    if (p) { changeProfile(p.id, input.value, start); showPlayer(p.id); }
-    else if (addProfile(input.value, start)) openPlayers();
+    if (p) { changeProfile(p.id, input.value); showPlayer(p.id); }
+    else if (addProfile(input.value)) openPlayers();
     else problem.textContent = 'This browser could not save the profile.';
   };
   if (p) {
@@ -5506,7 +5520,8 @@ function profileForm(p) {
 }
 function howItWorks() {
   return el('details', { className: 'how' }, el('summary', { textContent: 'How Elo works here' }), ...[
-    'Beating a stronger opponent earns more points than beating a weaker one. Only games between two saved players count. Games against the bots never change a rating.',
+    'Nobody starts with an Elo. Your first game against another saved player is analyzed when it ends, and how well you played sets your Elo, plus or minus up to 100 for the result.',
+    'After that, beating a stronger opponent earns more points than beating a weaker one. Only games between two saved players count. Games against the bots never change a rating.',
     'If the game was analyzed, half of the change comes from the result and half from how well the player played. A win never costs points, and a loss never earns them.',
     'The first 10 games move the rating twice as fast, so it settles quickly. Unfinished games, stopped games and games against someone without a profile do not count.',
     'This is an estimate for games on this app. It is not the same as a chess.com or official rating.',
@@ -5517,11 +5532,14 @@ function showPlayer(id) {
   if (!p) { openPlayers(); return; }
   const left = SETTLING - p.games.length, words = { 1: 'Won', 0: 'Lost', 0.5: 'Drew' };
   const rows = p.games.slice().reverse().map(x => el('button', { className: 'person', onclick: () => openGame(x.g) },
-    el('strong', { textContent: `${words[x.result]} against ${nameIn(x.g, other(x.color))}` }), el('b', { className: x.change > 0 ? 'up' : x.change < 0 ? 'down' : '', textContent: signed(x.change) }),
+    el('strong', { textContent: `${words[x.result]} against ${nameIn(x.g, other(x.color))}` }), el('b', { className: x.change > 0 ? 'up' : x.change < 0 ? 'down' : '', textContent: x.change === null ? 'First Elo' : signed(x.change) }),
     el('span', { textContent: `${new Date(x.g.date).toLocaleDateString([], { dateStyle: 'medium' })}. ${x.like ? `Played like about ${x.like}.` : x.g.ratings?.some(Boolean) ? 'Too short to judge the play.' : 'Not analyzed.'}` }), el('span', { textContent: x.after })));
+  rows.push(...p.waiting.slice().reverse().map(x => el('button', { className: 'person', onclick: () => openGame(x.g) },
+    el('strong', { textContent: `${words[x.result]} against ${nameIn(x.g, other(x.color))}` }), el('b', { textContent: 'No Elo' }),
+    el('span', { textContent: `${new Date(x.g.date).toLocaleDateString([], { dateStyle: 'medium' })}. ${x.g.evals?.length && x.g.evals.every(Boolean) ? 'Too short to judge the play.' : 'Open it to work out the Elo.'}` }), el('span'))));
   $('players').replaceChildren(el('button', { className: 'btn', id: 'playersBack', textContent: '← All players', onclick: openPlayers }),
-    el('header', {}, el('h2', { textContent: p.name }), el('p', { className: 'elo-big', textContent: p.elo }), el('p', { className: 'muted', textContent: `${record(p)}.${left > 0 ? ` Still settling: ${p.games.length} of ${SETTLING} games.` : ''}` })),
-    el('div', { className: 'modes' }, ...(rows.length ? rows : [el('p', { className: 'muted none', textContent: `Games against other saved players will show up here. Games against the bots do not change Elo.` })])), profileForm(p));
+    el('header', {}, el('h2', { textContent: p.name }), el('p', { className: 'elo-big', textContent: p.elo ?? 'No Elo yet' }), el('p', { className: 'muted', textContent: `${record(p)}.${left > 0 && p.games.length ? ` Still settling: ${p.games.length} of ${SETTLING} games.` : ''}` })),
+    el('div', { className: 'modes' }, ...(rows.length ? rows : [el('p', { className: 'muted none', textContent: `The first game against another saved player will set the Elo. Games against the bots do not count.` })])), profileForm(p));
   scrollTo(0, 0);
 }
 
@@ -5718,7 +5736,7 @@ function showHome() {
   if (g) $('resume').textContent = `Continue ${g.white} vs ${g.black}`;
   const shots = brilliantMoves().length;
   $('brilliantBtn').lastChild.textContent = shots ? `${shots} Amazing ${shots === 1 ? 'Move' : 'Moves'} from your games.` : 'Your Amazing Moves will be kept here.';
-  $('playersBtn').lastChild.textContent = ranked().slice(0, 3).map(p => `${p.name} ${p.elo}`).join(', ') || 'Save profiles and follow your Elo ratings.';
+  $('playersBtn').lastChild.textContent = ranked().slice(0, 3).map(p => `${p.name} ${p.elo ?? '(new)'}`).join(', ') || 'Save profiles and follow your Elo ratings.';
   $('brilliant').hidden = $('players').hidden = true; $('home').hidden = false; $('play').hidden = true;
 }
 function showGame() {
@@ -5851,7 +5869,7 @@ $('copyLog').onclick = async () => {
   setTimeout(() => { $('copyLog').textContent = 'Copy log'; }, 2000);
 };
 
-window.chessRecorder = { Chess, pgn: () => pgnOf(currentRecord()), fen: () => live().fen, nodes: () => nodes, inBook, rateMove, ratings: RATINGS, busy: () => busy, standings, playedLike, eloChange };   // for troubleshooting
+window.chessRecorder = { Chess, pgn: () => pgnOf(currentRecord()), fen: () => live().fen, nodes: () => nodes, inBook, rateMove, ratings: RATINGS, busy: () => busy, standings, playedLike, firstElo, eloChange };   // for troubleshooting
 log('Page ready');
 newGame();
 showHome();
