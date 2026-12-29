@@ -4383,14 +4383,41 @@ function isSacrifice(node) {
   for (const row of c.board()) for (const p of row) if (p && p.color === node.color && 'nbrq'.includes(p.type)) lost = Math.max(lost, exchange(c, p.square));
   return lost - (node.captured ? WORTH[node.captured] : 0) >= 2;
 }
-// True for a playable move that is not the best one, but leaves the opponent a single good answer. The player
-// must still have a real chance: a move from a lost position is not a trap.
-// An answer that just takes the piece back does not count: nobody would miss that.
+// Tricky (!?): a Good move or an Inaccuracy, never the engine's top choice, that sets a trap or
+// a problem the opponent is likely to get wrong.
+const inTrickyRange = loss => loss >= 2 && loss < 10;
+// The capture that looks best at first glance, or null if nothing seems free.
+function temptingCapture(fen) {
+  const c = new Chess(fen), captures = c.moves({ verbose: true }).filter(m => m.captured);
+  let best = null;
+  for (const square of new Set(captures.map(m => m.to))) {
+    const gain = exchange(c, square);
+    if (gain > (best?.gain ?? 0)) best = { gain, m: captures.filter(m => m.to === square).reduce((a, b) => (WORTH[b.piece] < WORTH[a.piece] ? b : a)) };
+  }
+  return best && best.m.from + best.m.to + (best.m.promotion ?? '');
+}
+// For moves that could be tricky, asks Stockfish what happens if the opponent grabs the tempting
+// capture. Saved as eval.bait: White's winning chance after it. Returns false if cancelled.
+async function findTraps(engine, nodes) {
+  for (let i = 1; i < nodes.length; i++) {
+    const a = nodes[i - 1].eval, b = nodes[i].eval;
+    if (nodes[i].rating || !a || !b?.best || b.bait !== undefined || !inTrickyRange(nodes[i].color === 'w' ? a.w - b.w : b.w - a.w)) continue;
+    const grab = temptingCapture(nodes[i].fen);
+    if (!grab || grab === b.best) { b.bait = null; continue; }
+    const lines = await engine.search(nodes[i].fen, { go: `depth 16 movetime 250 searchmoves ${grab}` });
+    if (!lines) return false;
+    b.bait = lines.length ? +(nodes[i].color === 'b' ? winChance(lines[0]) : 100 - winChance(lines[0])).toFixed(2) : null;
+  }
+  return true;
+}
 function isTricky(node, after, mine) {
   const e = node.eval;
-  return after >= 30 && e.w2 != null && mine(e.w2) - after >= 15 && !(node.captured && e.best.slice(2, 4) === node.to);
-}
-// Rates nodes[i] by how much winning chance it gave away.
+  if (after < 30 || !e.best) return false;                                  // a move from a lost position is not a trap
+  if (e.bait != null && mine(e.bait) - after >= 10) return true;            // the tempting capture is a mistake
+  if (e.w2 == null || mine(e.w2) - after < 15) return false;                // there are several good answers
+  const c = new Chess(node.fen), to = e.best.slice(2, 4);                   // one good answer: is it easy to see?
+  return !c.isCheck() && !(node.captured && to === node.to) && !(c.get(to) && exchange(c, to) > 0);
+}// Rates nodes[i] by how much winning chance it gave away.
 function rateMove(nodes, i) {
   const node = nodes[i], prev = nodes[i - 1], a = prev.eval, b = node.eval;
   if (!a || !b) return null;
@@ -4408,8 +4435,8 @@ function rateMove(nodes, i) {
     if (isBest && !recapture && before - second >= 12) return done('great');
     if (isBest) return done('best');
   }
-  if (loss < 5 && isTricky(node, after, mine)) return done('tricky');
   if (loss < 2) return done('excellent');
+  if (!isBest && inTrickyRange(loss) && isTricky(node, after, mine)) return done('tricky');
   if (loss < 5) return done('good');
   const theirs = nodes[i - 1].rating?.kind;
   if (loss >= 10 && ['mistake', 'miss', 'blunder'].includes(theirs) && nodes[i - 2]?.eval && after >= mine(nodes[i - 2].eval.w) - 5) return done('miss');
@@ -4577,6 +4604,7 @@ async function step() {
         if (stale() || !result) return;
         n.eval = result;
       }
+      if (!await findTraps(engine, nodes) || stale()) return;
       rateAll(nodes);
       saveGame();   // also keeps the rating of the computer's move
     }
@@ -4629,6 +4657,8 @@ async function analyzeGame() {
       n.eval = result; progress.done++;
       renderAnalysis();
     }
+    if (nodes.every(n => n.eval)) await findTraps(engine, nodes);
+    if (id !== run) return;
     progress = null;
     rateAll(nodes); saveGame(); render();
   } catch (e) {
@@ -5041,7 +5071,7 @@ function renderStatus() {
 // ============================================================ Analysis panel
 const SAY = {
   brilliant: 'A sacrifice that works.', great: 'Clearly stronger than every other move.', best: 'Exactly what Stockfish would play.',
-  excellent: 'Almost as strong as the best move.', good: 'Solid, with something slightly better available.', forced: 'The only legal move.', book: 'A well-known opening move.', tricky: 'Not the top move, but hard to answer.',
+  excellent: 'Almost as strong as the best move.', good: 'Solid, with something slightly better available.', forced: 'The only legal move.', book: 'A well-known opening move.', tricky: 'Not the top move, but it sets a problem that is easy to get wrong.',
   inaccuracy: 'A little ground given up.', mistake: 'This hands over real chances.', miss: 'The opponent slipped, but the chance got away.', blunder: 'This one changes the game.',
 };
 const moveLabel = i => `${Math.ceil(i / 2)}${i % 2 ? '.' : '…'} ${nodes[i].san}`;
