@@ -5613,7 +5613,8 @@ async function choose(showAll) {
 // Gives up on a Bluetooth step that never answers.
 const within = (ms, job) => { let t; return Promise.race([job, new Promise((_, no) => { t = setTimeout(() => no(new Error(`No answer in ${ms / 1000} seconds`)), ms); })]).finally(() => clearTimeout(t)); };
 let leaving = false, linking = false, retry = 0, gaveUp = false, since = 0, pulse = null;
-const RETRIES = 30, PULSE = 20000, DROPS = 'chess-recorder-drops';
+let stale = false;   // the old connection did not come back, so search for the board again next time
+const RETRY_FOR = 90000, PULSE = 20000, DROPS = 'chess-recorder-drops';
 // Let go of the board when the page closes or refreshes, so it can be found again.
 addEventListener('pagehide', () => { retry++; if (device?.gatt.connected) { leaving = true; device.gatt.disconnect(); } });
 // One try at opening the connection. Throws if any step fails.
@@ -5642,7 +5643,7 @@ async function link() {
     throw e;
   } finally { linking = false; }
   log(`Connected to ${device.name || 'board'}`);
-  note = null; since = Date.now(); gaveUp = false;
+  note = null; since = Date.now(); gaveUp = stale = false;
   setConnection('on');
   clearInterval(pulse); pulse = setInterval(checkBoard, PULSE); checkBoard();
   updateLights(); keepAwake();
@@ -5665,6 +5666,7 @@ async function connect() {
     if (attempt < 3) await sleep(700 * attempt);
     if (id !== retry) return;
   }
+  stale = true;
   setConnection('off');
   tell({ kind: 'bad', title: 'Could not connect', text: 'Turn the board off and on. Close the Chessnut app and any other Chess Recorder tab, on this device and on phones. Then try again.' });
 }
@@ -5673,18 +5675,21 @@ async function reconnect() {
   const id = ++retry;
   gaveUp = false;
   setConnection('retry');
-  tell({ kind: 'warn', title: 'Board disconnected', text: 'Reconnecting by itself. Your game is saved.' });
-  for (let attempt = 1; attempt <= RETRIES; attempt++) {
+  tell({ kind: 'warn', title: 'Board disconnected', text: 'Reconnecting by itself. Your game is saved. To search for the board again, click Reconnecting.' });
+  let until = Date.now() + RETRY_FOR, last = Date.now();
+  for (let attempt = 1; Date.now() < until; attempt++) {
     await sleep(Math.min(5000, 400 * attempt));
     if (id !== retry) return;
     try { await link(); log(`Reconnected on try ${attempt}`); return; }
     catch (e) { log(`Reconnect try ${attempt}: ${e.name}: ${e.message}`); }
     if (id !== retry) return;
+    if (Date.now() - last > 45000) until = Date.now() + RETRY_FOR;   // the computer was asleep: start over
+    last = Date.now();
   }
-  gaveUp = true;
+  gaveUp = stale = true;
   wakeLock?.release().catch(() => {});
   setConnection('off');
-  tell({ kind: 'warn', title: 'Board disconnected', text: 'Your game is saved. Check that the board is on, then choose Reconnect.' });
+  tell({ kind: 'warn', title: 'Board disconnected', text: 'Your game is saved. Check that the board is on, then choose Connect board.' });
 }
 function onLost() {
   if (linking || connection !== 'on') return;   // a failed try: connect() and reconnect() handle it
@@ -5710,8 +5715,8 @@ function hangUp() {
 function renderConnection() {
   const b = $('connect');
   const trying = connection === 'busy' || connection === 'retry';
-  b.className = trying ? 'busy' : connection; b.disabled = trying;
-  b.lastChild.textContent = connection === 'on' ? (battery ? `Board ${battery.split(',')[0]}` : 'Board on') : connection === 'busy' ? 'Connecting…' : connection === 'retry' ? 'Reconnecting…' : device ? 'Reconnect' : 'Connect board';
+  b.className = trying ? 'busy' : connection; b.disabled = connection === 'busy';
+  b.lastChild.textContent = connection === 'on' ? (battery ? `Board ${battery.split(',')[0]}` : 'Board on') : connection === 'busy' ? 'Connecting…' : connection === 'retry' ? 'Reconnecting…' : device && !stale ? 'Reconnect' : 'Connect board';
   $('boardInfo').textContent = connection === 'on' ? `Connected to ${device.name || 'board'}.${battery ? ` Battery ${battery}.` : ''}` : connection === 'retry' ? 'Reconnecting…' : 'Not connected.';
   $('disconnect').disabled = connection !== 'on' && connection !== 'retry';
   $('showAll').disabled = connection !== 'off';
@@ -5886,7 +5891,8 @@ $('gamesBtn').onclick = () => { renderGames(); $('gamesDlg').showModal(); };
 $('saveAll').onclick = () => download(load(STORE, []).map(pgnOf).join('\n'), 'chess-games.pgn');
 $('connect').onclick = () => {
   if (connection === 'on') openBoardDialog();
-  else if (device) connect();
+  else if (connection === 'retry') { hangUp(); choose(false); }
+  else if (device && !stale) connect();
   else choose(false);
 };
 function openBoardDialog() { $('useLights').checked = prefs.lights; $('showMoves').checked = prefs.moves; pick('pieces', prefs.set); pick('theme', prefs.theme); renderConnection(); $('boardDlg').showModal(); showLog(); }
