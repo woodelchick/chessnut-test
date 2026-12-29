@@ -280,6 +280,18 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 .part-moves { list-style:none; margin:0 -8px; padding:0; max-height:178px; overflow:auto; } .part-moves button { display:flex; align-items:center; gap:9px; width:100%; min-height:34px; padding:3px 8px; border:0; border-radius:8px; background:none; text-align:left; }
 .part-moves button:hover { background:var(--hover); } .part-moves button[aria-current] { background:var(--accent-soft); } .part-moves .badge.badge { min-width:21px; height:21px; }
 
+/* ---------- Players and Elo ---------- */
+#players header { margin-bottom:24px; } #players h2 { font-size:1.9rem; margin:0 0 6px; overflow-wrap:anywhere; } #players h3 { font-size:1.1rem; margin:0 0 14px; } .elo-big { font-size:3.2rem; font-weight:600; line-height:1.15; font-variant-numeric:tabular-nums; }
+.person { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 18px; width:100%; padding:14px 22px; border:0; background:none; text-align:left; transition:background .2s; } .person + .person { border-top:1px solid var(--line); } .person:hover { background:var(--hover); } .person:focus-visible { outline-offset:-3px; }
+.person strong { font-weight:600; overflow-wrap:anywhere; } .person b { font-size:1.15rem; font-weight:600; text-align:right; } .person span { color:var(--muted); font-size:.92rem; } .person span:last-child { text-align:right; } .person b,.person span { font-variant-numeric:tabular-nums; }
+.person .up { color:var(--accent); } .person .down { color:#bf5a4d; } :root[data-theme=dark] .person .down { color:#e08b7f; } .none { padding:18px 22px; }
+.profile { padding:20px 22px; border:1px solid var(--line); border-radius:14px; background:var(--panel); } .problem { color:#bf5a4d; } .problem:empty { display:none; } :root[data-theme=dark] .problem { color:#e08b7f; }
+.how { margin-top:22px; color:var(--muted); } .how summary { cursor:pointer; } .how p { margin-top:10px; font-size:.95rem; } #playersBack { margin:0 0 18px -6px; }
+.who { display:flex; flex-wrap:wrap; gap:6px; margin:-4px 0 14px; } .who:empty { display:none; } .who button { display:flex; gap:8px; min-height:38px; align-items:center; max-width:100%; padding:5px 12px; border:1px solid var(--line); border-radius:19px; background:none; overflow-wrap:anywhere; } .who button:hover { background:var(--hover); } .who button[aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); } .who span { color:var(--muted); font-variant-numeric:tabular-nums; } .who .new { border-style:dashed; }
+.player .elo { color:var(--muted); font-size:.94rem; font-variant-numeric:tabular-nums; }
+@media (max-width:640px) { #playersNav { display:none; } .person { padding:13px 16px; } }
+.profile .btn.main.main { background:var(--accent); color:var(--on-accent); }
+
 </style>
 </head>
 <body>
@@ -292,6 +304,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 <header class="top"><div>
   <h1><button id="homeBtn" aria-label="Main menu">Chess<span> Recorder</span></button></h1>
   <button id="brilliantNav" aria-label="Amazing Archive"><b class="badge">!!</b><span>Amazing Archive</span></button>
+  <button id="playersNav">Players</button>
   <button id="gamesBtn">Games</button>
   <button id="boardBtn">Settings</button>
   <button id="themeBtn"></button>
@@ -301,7 +314,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
 <section class="home" id="home">
   <h2>Choose how to play</h2>
   <div class="modes" id="modes"></div>
-  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Amazing Archive</strong><span></span></button></div>
+  <div class="modes"><button class="mode" id="brilliantBtn"><b class="badge">!!</b><strong>Amazing Archive</strong><span></span></button><button class="mode" id="playersBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6h4.500v6M9.750 20V9h4.500v11M15.500 20V4H20v16M2.500 20h19"/></svg><strong>Players</strong><span></span></button></div>
   <button class="btn" id="resume" hidden></button>
   <p id="homeNote" role="status" class="muted" style="margin-top:14px"></p>
 </section>
@@ -311,6 +324,8 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
   <div id="brilliantList"></div></div>
   <div id="brilliantOne" hidden></div>
 </section>
+
+<section class="home" id="players" hidden></section>
 
 <main id="play" hidden>
   <section class="play" aria-label="Chessboard">
@@ -372,7 +387,7 @@ h3 { font-size:.94rem; margin:0 0 6px; } .moments .row { gap:4px; margin-left:-8
     <button class="btn" value="cancel">Keep playing</button>
   </div></form></dialog>
 
-<dialog id="gamesDlg"><h2>Saved games</h2><p class="muted">Games are kept in this browser on this device.</p>
+<dialog id="gamesDlg"><h2>Saved games</h2><p class="muted">Games are kept in this browser on this device. Deleting a game also takes it out of the Elo ratings.</p>
   <div id="gameList"></div>
   <div class="row"><button class="btn" id="saveAll">Save all as PGN</button><button class="btn" data-close>Close</button></div></dialog>
 
@@ -5002,7 +5017,8 @@ function renderPlayers() {
   for (const [id, c] of [['playerTop', flipped ? 'w' : 'b'], ['playerBottom', flipped ? 'b' : 'w']]) {
     const order = taken[c].sort((a, b) => VALUE[a] - VALUE[b]).map(k => pieceSvg(c === 'w' ? k : k.toUpperCase()));
     const ahead = c === 'w' ? lead : -lead;
-    const row = [el('span', { className: `dot ${c}`, title: COLOR[c] }), el('b', { textContent: c === 'w' ? game.white : game.black })];
+    const row = [el('span', { className: `dot ${c}`, title: COLOR[c] }), el('b', { textContent: c === 'w' ? game.white : game.black })], elo = eloBeside(c);
+    if (elo !== null) row.push(el('span', { className: 'elo', textContent: elo, title: 'Elo rating' }));
     if (isLive() && turnOf(live().fen) === c) row.push(el('span', { className: 'turn', textContent: busy === 'bot' ? 'Thinking' : 'To move' }));
     row.push(el('span', { className: 'taken' }, ...order, ...(ahead > 0 ? [el('span', { textContent: `+${ahead}`, title: 'Material lead' })] : [])));
     $(id).replaceChildren(...row);
@@ -5058,7 +5074,7 @@ function renderStatus() {
     title = 'Game stopped'; text = 'No result was recorded.';
   } else if (!isLive()) {
     title = game.result === '1/2-1/2' ? 'Draw' : game.bot && game.result === (game.human === 'w' ? '1-0' : '0-1') ? 'You win!' : `${player(game.result === '1-0' ? 'w' : 'b')} wins`;
-    text = game.reason === 'agreement' ? 'By agreement.' : `By ${game.reason}.`;
+    text = (game.reason === 'agreement' ? 'By agreement.' : `By ${game.reason}.`) + eloNews();
   } else {
     title = game.bot ? 'Your move' : `${player(turn)} to move`;
     const last = game.bot && botMovedLast() ? `${bot().name} bot played ${live().san}. ` : '';
@@ -5334,6 +5350,183 @@ function picture(m, { view = m.color, logo = true, delay = 450 } = {}) {
   return svg;
 }
 
+// ============================================================ Players: saved profiles and Elo ratings
+// A game belongs to a profile when the player's name matches. Ratings are never stored: they are
+// worked out from the saved games, oldest first, so deleting, reopening or analyzing a game keeps
+// them right.
+const PROFILES = 'chess-recorder-profiles';
+const LEVELS = [[400, 'New to chess'], [800, 'Casual player'], [1200, 'Experienced'], [1600, 'Strong club player']];
+const SETTLING = 10, MIN_ELO = 100;   // the first ten games move a rating twice as fast
+const nameKey = s => String(s ?? '').trim().toLowerCase();
+const RESERVED = new Set(['', 'white', 'black', 'you']);   // what a side is called when no name is typed
+const profiles = () => load(PROFILES, []);
+const findProfile = name => profiles().find(p => nameKey(p.name) === nameKey(name));
+const isBotSide = (g, c) => !!g.bot && c !== g.human;
+const nameIn = (g, c) => (c === 'w' ? g.white : g.black);
+
+// Average winning chance lost per move -> the Elo that usually plays like that. Measured by letting
+// the app's own bots play each other, so it is a rough guide.
+const PLAYED_LIKE = [[1.2, 2400], [2.5, 2000], [3.3, 1500], [5, 1100], [7.4, 700], [18.5, 200], [25, 100]];
+// Only moves that say something about skill count: no opening moves, forced moves or decided games.
+function playedLike(g, color) {
+  const mine = w => (color === 'w' ? w : 100 - w), lost = [];
+  if (g.evals?.length !== g.moves.length + 1 || !g.evals.every(Boolean)) return null;
+  for (let i = color === 'w' ? 1 : 2; i <= g.moves.length; i += 2) {
+    const kind = g.ratings?.[i], before = mine(g.evals[i - 1].w);
+    if (!kind || kind === 'book' || kind === 'forced' || before < 5 || before > 95) continue;
+    lost.push(kind === 'best' || kind === 'great' ? 0 : Math.min(40, Math.max(0, before - mine(g.evals[i].w))));
+  }
+  if (lost.length < 8) return null;   // too few to judge
+  const x = lost.reduce((s, v) => s + v, 0) / lost.length, at = PLAYED_LIKE.findIndex(([loss]) => x <= loss);
+  if (at === 0) return PLAYED_LIKE[0][1];
+  if (at < 0) return PLAYED_LIKE.at(-1)[1];
+  const [x1, y1] = PLAYED_LIKE[at - 1], [x2, y2] = PLAYED_LIKE[at];
+  return Math.round((y1 + (y2 - y1) * (x - x1) / (x2 - x1)) / 10) * 10;
+}
+const expected = (elo, foe) => 1 / (1 + 10 ** ((foe - elo) / 400));
+// Half the result, half how well the player played. A win never costs points and a loss never earns them.
+function eloChange({ elo, foe, result, like, played }) {
+  const score = like === null ? result : (result + expected(like, foe)) / 2;
+  const raw = Math.round((played < SETTLING ? 40 : 20) * (score - expected(elo, foe)));
+  const change = result === 1 ? Math.max(0, raw) : result === 0 ? Math.min(0, raw) : raw;
+  return Math.max(MIN_ELO, elo + change) - elo;
+}
+let eloCache = {};
+function standings() {
+  const a = localStorage.getItem(PROFILES), b = localStorage.getItem(STORE);
+  if (eloCache.a === a && eloCache.b === b && eloCache.players) return eloCache;
+  const players = new Map(profiles().map(p => [nameKey(p.name), { ...p, elo: p.start, games: [] }])), byGame = {};
+  const done = load(STORE, []).filter(g => g.result !== '*' && !g.stopped && g.moves.length).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  for (const g of done) {
+    const side = c => (isBotSide(g, c) ? undefined : players.get(nameKey(nameIn(g, c)))), who = { w: side('w'), b: side('b') };
+    if (who.w && who.w === who.b) continue;
+    const eloAt = c => (isBotSide(g, c) ? BOTS.find(x => x.id === g.bot)?.elo : who[c]?.elo), before = { w: eloAt('w'), b: eloAt('b') };
+    if (before.w === undefined || before.b === undefined) continue;   // an opponent without a rating
+    for (const c of 'wb') {
+      const p = who[c];
+      if (!p) continue;
+      const result = g.result === '1/2-1/2' ? 0.5 : (g.result === '1-0') === (c === 'w') ? 1 : 0, like = playedLike(g, c);
+      const change = eloChange({ elo: before[c], foe: before[other(c)], result, like, played: p.games.length });
+      p.elo += change;
+      const entry = { g, color: c, result, like, change, after: p.elo };
+      p.games.push(entry);
+      (byGame[g.id] ??= {})[c] = entry;
+    }
+  }
+  return (eloCache = { a, b, players, byGame });
+}
+const ranked = () => [...standings().players.values()].sort((x, y) => y.elo - x.elo || x.name.localeCompare(y.name));
+const signed = n => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+// For the game on screen: the rating next to a name, and what the game did to it.
+function eloBeside(c) {
+  if (isBotSide(game, c)) return null;
+  const s = standings();
+  return s.byGame[game.id]?.[c]?.after ?? s.players.get(nameKey(nameIn(game, c)))?.elo ?? null;
+}
+function eloNews() {
+  const got = standings().byGame[game.id];
+  return got ? ['w', 'b'].filter(c => got[c]).map(c => ` ${nameIn(game, c)}'s Elo: ${got[c].after} (${signed(got[c].change)}).`).join('') : '';
+}
+
+// ---------- Saving
+const nameProblem = (name, self) => (RESERVED.has(nameKey(name)) ? 'Type a name first. White, Black and You cannot be used.' : profiles().some(p => p.id !== self && nameKey(p.name) === nameKey(name)) ? 'There is already a player with that name.' : '');
+function addProfile(name, start = 800) {
+  const p = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: name.trim(), start };
+  return store(PROFILES, [...profiles(), p]) ? p : null;
+}
+function changeProfile(id, name, start) {
+  const old = profiles().find(p => p.id === id), to = name.trim();
+  if (!store(PROFILES, profiles().map(p => (p.id === id ? { ...p, name: to, start } : p)))) return;
+  if (old.name === to) return;
+  // The games follow the new name.
+  const renamed = (g, c) => (!isBotSide(g, c) && nameKey(nameIn(g, c)) === nameKey(old.name) ? to : nameIn(g, c));
+  store(STORE, load(STORE, []).map(g => ({ ...g, white: renamed(g, 'w'), black: renamed(g, 'b') })));
+  game.white = renamed(game, 'w'); game.black = renamed(game, 'b');
+  for (const k of ['white', 'black', 'name']) if (nameKey(prefs[k]) === nameKey(old.name)) prefs[k] = to;
+  store(PREFS, prefs);
+}
+
+// ---------- Choosing players when a game is set up
+const pickers = [];
+function namePicker(input, rival) {
+  const box = el('div', { className: 'who' });
+  input.closest('.field').after(box);
+  const draw = () => {
+    const now = nameKey(input.value), all = ranked();
+    box.replaceChildren(...all.map(p => {
+      const b = el('button', { type: 'button', onclick: () => { input.value = p.name; if (rival && nameKey(rival.value) === nameKey(p.name)) rival.value = ''; drawPickers(); } }, p.name, el('span', { textContent: p.elo }));
+      b.setAttribute('aria-pressed', nameKey(p.name) === now);
+      return b;
+    }));
+    if (!RESERVED.has(now) && !all.some(p => nameKey(p.name) === now)) box.append(el('button', { type: 'button', className: 'new', textContent: `Save ${input.value.trim()} as a profile`, onclick: () => { addProfile(input.value); drawPickers(); } }));
+  };
+  input.addEventListener('input', drawPickers);
+  pickers.push(draw);
+}
+function drawPickers() { pickers.forEach(draw => draw()); }
+
+// ---------- The Players page
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function record(p) {
+  const n = r => p.games.filter(x => x.result === r).length;
+  return p.games.length ? `${count(n(1), 'win')}, ${count(n(0), 'loss', 'losses')}, ${count(n(0.5), 'draw')}` : 'No rated games yet';
+}
+function openPlayers() {
+  if ($('gamesDlg').open) $('gamesDlg').close();
+  showHome();   // leaves the current game safely saved
+  $('home').hidden = true; $('players').hidden = false;
+  const all = ranked();
+  $('players').replaceChildren(el('header', {}, el('h2', { textContent: 'Players' }), el('p', { className: 'muted', textContent: all.length ? 'Choose a player to see their games.' : 'Save a profile for each person who plays. Their Elo rating changes after every rated game.' })),
+    ...(all.length ? [el('div', { className: 'modes' }, ...all.map(p => el('button', { className: 'person', onclick: () => showPlayer(p.id) }, el('strong', { textContent: p.name }), el('b', { textContent: p.elo }), el('span', { textContent: record(p) }), el('span', { textContent: p.games.length ? `${signed(p.games.at(-1).change)} last game` : 'Starting Elo' }))))] : []),
+    profileForm(null), howItWorks());
+  scrollTo(0, 0);
+}
+function profileForm(p) {
+  const input = el('input', { maxLength: 40, autocomplete: 'off', value: p?.name ?? '' }), problem = el('p', { className: 'problem' });
+  problem.setAttribute('role', 'alert');
+  const levels = LEVELS.map(([elo, text]) => el('label', {}, el('input', { type: 'radio', name: 'level', value: elo, checked: elo === (p?.start ?? 800) }), text, el('span', { textContent: elo })));
+  const form = el('form', { className: 'profile' }, el('h3', { textContent: p ? 'Edit profile' : 'New player' }), el('label', { className: 'field' }, 'Name', input),
+    el('fieldset', {}, el('legend', { textContent: 'Starting level' }), el('div', { className: 'choices' }, ...levels)), problem, el('div', { className: 'row' }, el('button', { className: 'btn main', textContent: p ? 'Save changes' : 'Save profile' })));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const start = +form.querySelector('[name=level]:checked').value;
+    problem.textContent = nameProblem(input.value, p?.id);
+    if (problem.textContent) { input.focus(); return; }
+    if (p) { changeProfile(p.id, input.value, start); showPlayer(p.id); }
+    else if (addProfile(input.value, start)) openPlayers();
+    else problem.textContent = 'This browser could not save the profile.';
+  };
+  if (p) {
+    const remove = el('button', { type: 'button', className: 'btn danger', textContent: 'Delete profile' });
+    remove.onclick = () => {
+      if (remove.textContent === 'Delete profile') { remove.textContent = 'Really delete? Games are kept'; return; }
+      store(PROFILES, profiles().filter(x => x.id !== p.id)); openPlayers();
+    };
+    form.lastChild.append(remove);
+  }
+  return form;
+}
+function howItWorks() {
+  return el('details', { className: 'how' }, el('summary', { textContent: 'How Elo works here' }), ...[
+    'Beating a stronger opponent earns more points than beating a weaker one. Games against the bots and against other saved players count.',
+    'If the game was analyzed, half of the change comes from the result and half from how well the player played. A win never costs points, and a loss never earns them.',
+    'The first 10 games move the rating twice as fast, so it settles quickly. Unfinished games, stopped games and games against someone without a profile do not count.',
+    'This is an estimate for games on this app. It is not the same as a chess.com or official rating.',
+  ].map(textContent => el('p', { textContent })));
+}
+function showPlayer(id) {
+  const p = ranked().find(x => x.id === id);
+  if (!p) { openPlayers(); return; }
+  const left = SETTLING - p.games.length, words = { 1: 'Won', 0: 'Lost', 0.5: 'Drew' };
+  const rows = p.games.slice().reverse().map(x => el('button', { className: 'person', onclick: () => openGame(x.g) },
+    el('strong', { textContent: `${words[x.result]} against ${nameIn(x.g, other(x.color))}` }), el('b', { className: x.change > 0 ? 'up' : x.change < 0 ? 'down' : '', textContent: signed(x.change) }),
+    el('span', { textContent: `${new Date(x.g.date).toLocaleDateString([], { dateStyle: 'medium' })}. ${x.like ? `Played like about ${x.like}.` : x.g.ratings?.some(Boolean) ? 'Too short to judge the play.' : 'Not analyzed.'}` }), el('span', { textContent: x.after })));
+  $('players').replaceChildren(el('button', { className: 'btn', id: 'playersBack', textContent: '← All players', onclick: openPlayers }),
+    el('header', {}, el('h2', { textContent: p.name }), el('p', { className: 'elo-big', textContent: p.elo }), el('p', { className: 'muted', textContent: `${record(p)}.${left > 0 ? ` Still settling: ${p.games.length} of ${SETTLING} games.` : ''}` })),
+    el('div', { className: 'modes' }, ...(rows.length ? rows : [el('p', { className: 'muted none', textContent: `Choose ${p.name} when you start a game, and it will show up here.` })])), profileForm(p));
+  scrollTo(0, 0);
+}
+
 // ============================================================ Bluetooth (Chessnut Air)
 const uuid = n => `1b7e${n}-2877-41c3-b46e-cf057c562023`;
 const DATA_SERVICE = uuid('8261'), DATA_CHAR = uuid('8262'), CTRL_SERVICE = uuid('8271'), WRITE_CHAR = uuid('8272'), REPLY_CHAR = uuid('8273');
@@ -5527,12 +5720,13 @@ function showHome() {
   if (g) $('resume').textContent = `Continue ${g.white} vs ${g.black}`;
   const shots = brilliantMoves().length;
   $('brilliantBtn').lastChild.textContent = shots ? `${shots} Amazing ${shots === 1 ? 'Move' : 'Moves'} from your games.` : 'Your Amazing Moves will be kept here.';
-  $('brilliant').hidden = true; $('home').hidden = false; $('play').hidden = true;
+  $('playersBtn').lastChild.textContent = ranked().slice(0, 3).map(p => `${p.name} ${p.elo}`).join(', ') || 'Save profiles and follow your Elo ratings.';
+  $('brilliant').hidden = $('players').hidden = true; $('home').hidden = false; $('play').hidden = true;
 }
 function showGame() {
   active = true;
   flipped = game.bot ? game.human === 'b' : prefs.flipped;
-  $('home').hidden = $('brilliant').hidden = true; $('play').hidden = false;
+  $('home').hidden = $('brilliant').hidden = $('players').hidden = true; $('play').hidden = false;
 }
 $('homeBtn').onclick = showHome;
 $('resume').onclick = () => { const g = unfinished(); if (g) openGame(g); };
@@ -5547,21 +5741,24 @@ function openSetup(mode) {
   $('whiteName').value = prefs.white; $('blackName').value = prefs.black; $('playerName').value = prefs.name;
   pick('bot', prefs.bot); pick('color', prefs.color);
   $('newNote').textContent = mode.analysis ? 'After each move, all the board lights flash while Stockfish analyzes. Wait until they stop before you move.' : '';
+  drawPickers();
   $('newDlg').showModal();
 }
 $('newBtn').onclick = () => openSetup(currentMode());
-$('swap').onclick = () => { [$('whiteName').value, $('blackName').value] = [$('blackName').value, $('whiteName').value]; };
+$('swap').onclick = () => { [$('whiteName').value, $('blackName').value] = [$('blackName').value, $('whiteName').value]; drawPickers(); };
+namePicker($('whiteName'), $('blackName')); namePicker($('blackName'), $('whiteName')); namePicker($('playerName'));
 $('newDlg').firstElementChild.onsubmit = e => {
   if (e.submitter?.value !== 'start') return;
-  const analysis = setupMode.analysis;
+  if (!setupMode.bot && nameKey($('whiteName').value) && nameKey($('whiteName').value) === nameKey($('blackName').value)) { e.preventDefault(); $('newNote').textContent = 'White and Black need different names.'; return; }
+  const analysis = setupMode.analysis, typed = id => findProfile($(id).value)?.name ?? $(id).value.trim();
   let options;
   if (setupMode.bot) {
-    prefs.name = $('playerName').value.trim(); prefs.bot = picked('bot'); prefs.color = picked('color');
+    prefs.name = typed('playerName'); prefs.bot = picked('bot'); prefs.color = picked('color');
     const b = BOTS.find(x => x.id === prefs.bot), human = prefs.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : prefs.color;
     const names = { [human]: prefs.name || 'You', [other(human)]: `${b.name} bot (${b.elo})` };
     options = { white: names.w, black: names.b, bot: b.id, human, analysis };
   } else {
-    prefs.white = $('whiteName').value.trim(); prefs.black = $('blackName').value.trim();
+    prefs.white = typed('whiteName'); prefs.black = typed('blackName');
     options = { white: prefs.white, black: prefs.black, analysis };
   }
   store(PREFS, prefs);
@@ -5621,6 +5818,7 @@ function renderGames() {
   }) : [el('p', { textContent: 'No games yet. They are saved automatically as you play.' })]));
 }
 $('brilliantBtn').onclick = $('brilliantNav').onclick = openBrilliant;
+$('playersBtn').onclick = $('playersNav').onclick = openPlayers;
 $('gamesBtn').onclick = () => { renderGames(); $('gamesDlg').showModal(); };
 $('saveAll').onclick = () => download(load(STORE, []).map(pgnOf).join('\n'), 'chess-games.pgn');
 $('connect').onclick = () => {
@@ -5655,7 +5853,7 @@ $('copyLog').onclick = async () => {
   setTimeout(() => { $('copyLog').textContent = 'Copy log'; }, 2000);
 };
 
-window.chessRecorder = { Chess, pgn: () => pgnOf(currentRecord()), fen: () => live().fen, nodes: () => nodes, inBook, rateMove, ratings: RATINGS, busy: () => busy };   // for troubleshooting
+window.chessRecorder = { Chess, pgn: () => pgnOf(currentRecord()), fen: () => live().fen, nodes: () => nodes, inBook, rateMove, ratings: RATINGS, busy: () => busy, standings, playedLike, eloChange };   // for troubleshooting
 log('Page ready');
 newGame();
 showHome();
